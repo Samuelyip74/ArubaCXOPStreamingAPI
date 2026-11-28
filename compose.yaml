@@ -11,7 +11,7 @@ services:
     image: victoriametrics/victoria-metrics:v1.157.0
     command:
       - -storageDataPath=/storage
-      - -retentionPeriod=365d
+      - "-retentionPeriod=${VM_RETENTION_PERIOD:-365d}"
       - -dedup.minScrapeInterval=1ms
       - -promscrape.config=/etc/scrape.yml
       - -storage.minFreeDiskSpaceBytes=2GiB
@@ -85,13 +85,14 @@ services:
     image: grafana/grafana:13.3.2
     env_file: ./config/production/grafana/server.env
     environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in the private .env file}
       CXOP_LOKI_QUERY_URL: ${CXOP_LOKI_QUERY_URL:-http://localhost:3100}
       CXOP_LOKI_QUERY_AUTH: ${CXOP_LOKI_QUERY_AUTH:-}
     ports: ["${BIND_IP}:${GRAFANA_PORT:-3000}:3000"]
     volumes:
       - ${DATA}/grafana:/var/lib/grafana
       - ${SITE}/grafana:/tls:ro
-      - ${SITE}/admin-password:/run/secrets/password:ro
       - ./config/production/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./config/production/grafana/dashboards:/dashboards:ro
       - ./config/production/grafana/fleet:/fleet:ro
@@ -108,6 +109,5 @@ services:
     image: victoriametrics/vmbackup:v1.157.0
     volumes:
       - ${DATA}/storage:/storage:ro
-      - ${SITE}/backup-credentials:/run/secrets/cloud:ro
-    entrypoint: ["/vmbackup-prod", "-storageDataPath=/storage", "-snapshot.createURL=http://storage:8428/snapshot/create", "-credsFilePath=/run/secrets/cloud"]
-    command: ["-dst=${BACKUP_ROOT:?external bucket required}"]
+      - ${BACKUP_DIR:-${DATA}/backups/vmbackup}:/backups
+    entrypoint: ["/vmbackup-prod", "-storageDataPath=/storage", "-snapshot.createURL=http://storage:8428/snapshot/create"]

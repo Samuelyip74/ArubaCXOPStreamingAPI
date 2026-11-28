@@ -539,7 +539,7 @@
     {
       "type": "timeseries",
       "id": 18,
-      "title": "365-day retention configured",
+      "title": "Storage retention by instance",
       "datasource": {
         "type": "prometheus",
         "uid": "cxop-vm"
@@ -551,7 +551,8 @@
             "uid": "cxop-vm"
           },
           "refId": "A",
-          "expr": "flag{name=\"retentionPeriod\",value=\"365d\"}"
+          "expr": "flag{name=\"retentionPeriod\"}",
+          "legendFormat": "{{instance}}: {{value}}"
         }
       ],
       "fieldConfig": {

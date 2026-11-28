@@ -2,6 +2,8 @@
 
 Start with the [production deployment guide](Deploy.md) to commission the two VMs and verify live AP delivery.
 
+For automatic VM1-to-VM2 takeover and one Grafana address, see the [hypervisor-independent Linux cluster deployment](deploy/ha/README.md).
+
 ## Where to configure the project
 
 Start in [config/](config/). Choose `emulator` for the local demo or `production` for the two-VM deployment.
@@ -27,13 +29,7 @@ The local Compose stack selects the entry named `emulator` in the workspace mani
 
 The workspace defines the AP inventory URL, WSS base, token issuer, client authentication method, credential filenames, private CA and streaming flag. At startup the demo generates the client ID, secret and TLS material in local Docker volumes. REST and WSS use the collector's shared OAuth provider. The emulator uses the supplied alpha AP payload and a simulator-only envelope and event types. Select **Workspace, School, then AP name** in Grafana.
 
-**Local Grafana sign-in.** Open [Grafana login](http://127.0.0.1:3300/login) and use `admin`. On first startup the emulator generates a random initial password in the Grafana data volume. From the repository root, copy it to the Windows clipboard with PowerShell:
-
-```powershell
-(docker compose -f compose.emulator.yaml exec -T grafana cat /var/lib/grafana/initial-admin-password).Trim() | Set-Clipboard
-```
-
-The clipboard command completes silently. Paste the password in the login form. After changing the password in Grafana, use the new password. The named volume preserves accounts across container recreation. Anonymous visitors retain Viewer access.
+**Local Grafana sign-in.** In the private root `.env`, set `GRAFANA_ADMIN_USER` (default `admin`) and a nonempty `GRAFANA_ADMIN_PASSWORD` before starting Compose. For a fresh demo checkout, copy `config/emulator/topology.env.example` to `.env` first. Use those credentials on the [Grafana login page](http://127.0.0.1:3300/login). Anonymous visitors have Viewer access. Existing accounts persist in the Grafana data volume. For password changes, follow [Grafana password rotation](Runtime.md#grafana-password-rotation).
 
 The Schools dashboard uses REST inventory to scope every panel to the selected workspace and school. Start with telemetry coverage, then open an AP name in **Where to investigate** to see its underlying radio, client and infrastructure measurements. The 24-hour and seven-day tables identify repeated demand. **Capacity hours** switches those calculations between all hours and weekdays 07:00 to 17:00 Singapore time. The complete inventory includes silent APs.
 

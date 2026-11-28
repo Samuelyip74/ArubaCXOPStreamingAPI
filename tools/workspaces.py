@@ -1,6 +1,7 @@
 """Render the two-node Compose overlay for a trusted, multi-workspace operations team."""
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -12,7 +13,10 @@ PRODUCTION = ROOT / "config/production"
 BUILD = ".workspace-build"
 
 
-def render(sources: list) -> dict[str, str]:
+def render(sources: list, ha_service_host: str | None = None) -> dict[str, str]:
+    if ha_service_host is not None and not re.fullmatch(
+            r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", ha_service_host):
+        raise ValueError("invalid HA service hostname")
     if not isinstance(sources, list) or not 1 <= len(sources) <= 32:
         raise ValueError("configure 1 to 32 workspaces")
     services = {}
@@ -37,8 +41,12 @@ def render(sources: list) -> dict[str, str]:
         }
         if service != "collector":
             services[service]["extends"] = {"file": "compose.yaml", "service": "collector"}
+        if ha_service_host:
+            services[service]["environment"]["ROLE"] = "active"
+            services[service]["volumes"][-1] = ha_mount(f"workspaces/{scope}/outbox", "/data")
         path = f"/collector-metrics/{scope}"
-        targets.append({"targets": ["%{VM1_HOST}:8443", "%{VM2_HOST}:8443"],
+        peers = [f"{ha_service_host}:8443"] if ha_service_host else ["%{VM1_HOST}:8443", "%{VM2_HOST}:8443"]
+        targets.append({"targets": peers,
                         "labels": {"workspace": scope, "__metrics_path__": path}})
         acls.append(f"  acl monitor path {path}")
         routes.append(f"  use_backend scrape-{scope} if {{ path {path} }}")
@@ -64,16 +72,27 @@ def render(sources: list) -> dict[str, str]:
     dashboard["panels"][0]["targets"][0]["expr"] = (
         'max by(site,site_id,ap_name,ap) (cxop_inventory_ap_info{workspace="$workspace",site_id="$site"})')
     services["grafana"] = {"volumes": [f"./{BUILD}/inventory.json:/dashboards/inventory.json:ro"]}
+    if ha_service_host:
+        services["grafana"]["volumes"].append(ha_mount("grafana", "/var/lib/grafana"))
+        for name, spec in services.items():
+            if name == "grafana" or name.startswith("collector"):
+                spec.update(profiles=["ha-active"], restart="no", labels={"io.cxop.ha": "active"})
     return {"compose.json": json.dumps({"services": services}, indent=2),
             "inventory.json": json.dumps(dashboard, indent=2), "scrape.yml": scrape,
             "haproxy.cfg": gateway + "\n" + "\n\n".join(backends) + "\n"}
 
 
+def ha_mount(subdir: str, target: str) -> dict:
+    return {"type": "bind", "source": f"/srv/cxop-ha/{subdir}", "target": target,
+            "bind": {"create_host_path": False}}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--ha-service-host", help="Render Pacemaker-managed services and scrape via VIP DNS")
     args = parser.parse_args()
-    files = render(json.loads(args.manifest.read_text(encoding="utf-8-sig")))
+    files = render(json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.ha_service_host)
     dest = ROOT / BUILD
     dest.mkdir(exist_ok=True)
     for name, content in files.items():

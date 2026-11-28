@@ -25,6 +25,6 @@ compactor:
   retention_enabled: true
   delete_request_store: filesystem
 limits_config:
-  retention_period: 24h
+  retention_period: ${DEMO_LOKI_RETENTION_PERIOD}
 analytics:
   reporting_enabled: false

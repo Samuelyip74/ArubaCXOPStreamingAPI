@@ -1,0 +1,94 @@
+#!/usr/bin/python3
+"""Pacemaker OCF agent for the single active CX-OP Compose workload."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path("/opt/cxop")
+MOUNT = Path("/srv/cxop-ha")
+OVERLAY = ".workspace-build/compose.json"
+LABEL = "io.cxop.ha=active"
+NOT_RUNNING = 7
+METADATA = """<?xml version="1.0"?>
+<resource-agent name="stack" version="1.0">
+<version>1.0</version>
+<longdesc lang="en">All workspace collectors and Grafana on the exclusively mounted CX-OP data volume.</longdesc>
+<shortdesc lang="en">Active CX-OP services</shortdesc>
+<parameters/>
+<actions>
+<action name="start" timeout="240s"/>
+<action name="stop" timeout="180s"/>
+<action name="monitor" timeout="30s" interval="15s"/>
+<action name="validate-all" timeout="20s"/>
+<action name="meta-data" timeout="5s"/>
+</actions>
+</resource-agent>"""
+
+
+def docker(*args: str) -> str:
+    return subprocess.check_output(["docker", *args], cwd=ROOT, text=True).strip()
+
+
+def expected() -> set[str]:
+    specs = json.loads((ROOT / OVERLAY).read_text())["services"]
+    names = {name for name in specs if name == "grafana" or name.startswith("collector")}
+    if not {"grafana", "collector"} <= names:
+        raise ValueError("missing cluster services")
+    for name in names:
+        spec = specs[name]
+        if (spec.get("profiles") != ["ha-active"] or spec.get("restart") != "no"
+                or spec.get("labels", {}).get("io.cxop.ha") != "active"):
+            raise ValueError("render both nodes with --ha-service-host before starting")
+    return names
+
+
+def running() -> list[str]:
+    return docker("ps", "-q", "--filter", f"label={LABEL}").split()
+
+
+def monitor() -> int:
+    ids = running()
+    if not ids:
+        return NOT_RUNNING
+    if not MOUNT.is_mount():
+        return 1
+    # Fetch only health and service name; container environments include credentials.
+    fmt = '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.Health.Status}}'
+    states = [line.split() for line in docker("inspect", "--format", fmt, *ids).splitlines()]
+    names = expected()
+    return 0 if len(states) == len(names) and all(
+        [name, "running", "healthy"] in states for name in names) else 1
+
+
+def main(action: str) -> int:
+    if action == "meta-data":
+        print(METADATA)
+        return 0
+    if action == "validate-all":
+        expected()
+        return 0
+    if action in ("monitor", "status"):
+        return monitor()
+    if action == "stop":
+        # Include old labelled services even if a new manifest has removed them.
+        ids = running()
+        if ids:
+            docker("stop", "--time", "40", *ids)
+        return 1 if running() else 0
+    if action == "start":
+        if not MOUNT.is_mount():
+            raise ValueError("cluster filesystem is not mounted")
+        names = expected()
+        docker("compose", "-f", "compose.yaml", "-f", OVERLAY, "--profile", "ha-active",
+               "up", "-d", "--no-deps", "--wait", "--wait-timeout", "150", *sorted(names))
+        return 0 if monitor() == 0 else 1
+    return 3
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1]))
+    except (OSError, ValueError, KeyError, IndexError, subprocess.CalledProcessError) as exc:
+        print(f"CX-OP cluster action failed: {exc}", file=sys.stderr)
+        sys.exit(1)

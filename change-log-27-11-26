@@ -71,3 +71,10 @@ Added Deploy.md and linked it from README.md. Documented standby installation, W
 28-11-26 - Enabled emulator Grafana admin sign-in using a generated initial password and persistent Grafana data volume. Documented local password retrieval and retained anonymous Viewer access.
 Repository cleanup - Removed local Python bytecode caches, generated setuptools egg-info and empty legacy Grafana directories under deploy. Current provisioning and deployment overlays were retained.
 Expanded Git ignore rules for private workspace configs, credentials, TLS material, local databases, logs, packet captures and deployment overrides. Preserved shipped examples and Grafana provisioning files; validated with git check-ignore in an isolated repository.
+Rewrote Deploy.md as a sequential two-VM installation guide covering host setup, cloning, environment, workspace secrets and certificates, REST discovery, capture commissioning, Grafana login, backup and fenced recovery.
+Added Runtime.md with production and emulator operating commands; linked it from Deploy.md and added root AGENTS.md instructions requiring both guides to be updated with every project change.
+Moved production and emulator Grafana bootstrap credentials into the private root .env. Updated examples, login and rotation instructions. Synchronized the existing local admin password.
+Added root .env retention settings for production metrics, emulator metrics and emulator Loki events; documented backup lifecycle and retention verification.
+Changed production vmbackup to seven UTC dates of local backups with completion-checked rotation and optional S3 replication, retry and expiration. Added local restore instructions.
+Added Linux Pacemaker active/standby deployment with shared SQLite state, service IP, SBD fencing, opt-in Compose overlay rendering, OCF agent, commissioning and recovery instructions.
+Integrated cluster commissioning, Pacemaker configuration, Grafana login, WSS changes and failover acceptance into Deploy.md and linked the runtime procedure.

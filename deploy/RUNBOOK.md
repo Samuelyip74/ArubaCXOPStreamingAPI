@@ -12,7 +12,7 @@ Use two independent Linux Docker hosts with Compose v2, working DNS from contain
 | VictoriaMetrics single-node | 8428 on Compose network | `storage/` on dedicated local volume |
 | HAProxy | 8443 mTLS between nodes, 8429 internal read endpoint for Grafana | Site-managed certificates |
 | Grafana | 3000 HTTPS, authenticated administrators/viewers | `grafana/` per VM, provisioned content in repository |
-| vmbackup | Daily outgoing HTTPS to external bucket, internal snapshot API | `status/backup.success` marks last completed upload |
+| vmbackup | Daily local snapshot backup, optional HTTPS copy to S3 | `status/backup.success` marks last successful configured backup job |
 
 Restrict 8443 at the host/network firewall to the two hosts and 3000 to the management network. Account for Docker's port publishing rules. Allow each node to reach its **own published DNS name** and its peer on 8443. Each VM uses a separate Compose bridge. Keep the Docker socket restricted. Storage admin endpoints are internal. The gateway requires a client certificate issued by the dedicated pipeline CA. Any holder of a pipeline client certificate can write metrics. Use distinct certificates per node, limit issuance, and rotate compromised certificates and trust. The source, storage and Grafana credentials are independent.
 
@@ -30,7 +30,7 @@ Restrict 8443 at the host/network firewall to the two hosts and 3000 to the mana
    install -d -o 472 -g 472 -m 0700 data/grafana
    ```
 
-2. Set `VM1_HOST` and `VM2_HOST` identically on both nodes to distinct resolvable DNS names. Set `BIND_IP` to the host's own permitted interface IP and `BACKUP_ROOT` to a different off-host prefix per node. Keep both roles at `standby` for storage commissioning. Configure these site inputs with your PKI/secrets manager. Never include private keys in the repository, image build context, dashboard files, manifest source URL or command-line flags.
+2. Set `VM1_HOST` and `VM2_HOST` identically on both nodes to distinct resolvable DNS names. Set `BIND_IP` to the host's own permitted interface IP and `BACKUP_NODE` to a unique stable name per VM when configuring `BACKUP_S3_URI`. Keep both roles at `standby` for storage commissioning. Configure these site inputs with your PKI/secrets manager. Never include private keys in the repository, image build context, dashboard files, manifest source URL or command-line flags.
 
    | Path | Required contents and access |
    | --- | --- |
@@ -38,8 +38,8 @@ Restrict 8443 at the host/network firewall to the two hosts and 3000 to the mana
    | `site/client/client.pem` | Client authentication certificate, intermediates and private key in PEM. Readable by collector UID 10001, HAProxy UID 99 and storage. Grant directory traversal and read ACLs to these service users. |
    | `site/gateway/server.pem` | Server certificate/chain and private key for the node's DNS SAN, readable by HAProxy UID 99 |
    | `site/grafana/server.crt`, `site/grafana/server.key` | Browser-trusted chain and key for the UI DNS name, readable by Grafana UID 472 |
-   | `site/admin-password` | Strong unique initial Grafana admin password, readable by UID 472. Configure user access, contact points and subsequent password rotation in Grafana. |
-   | `site/backup-credentials` | vmbackup credential file for the selected bucket/provider, readable by the backup container. For AWS, use a supported AWS shared credentials file. Configure bucket region/endpoint as required by the provider. |
+   | Private root `.env` | Set `GRAFANA_ADMIN_USER` and a strong node-specific `GRAFANA_ADMIN_PASSWORD`. Configure user access, contact points and subsequent password rotation in Grafana. |
+   | `site/backup-credentials` | Optional AWS shared credentials file for the host AWS CLI. The local backup runs without cloud credentials. Configure bucket region/endpoint as required by the provider. |
    | `site/capture/` | Reviewed release bundle, config and source credentials. An inventory file is optional in automatic AP identity mode. Directory and files readable by UID 10001. Mount the directory to allow atomic credential-file replacement. |
 
    Example Linux ACL setup after installing credentials (adapt for user namespace remapping). Preserve these ACLs on rotation.
@@ -47,7 +47,7 @@ Restrict 8443 at the host/network firewall to the two hosts and 3000 to the mana
    ```bash
    setfacl -Rm u:10001:rX,u:99:rX site/client
    setfacl -Rm u:99:rX site/gateway
-   setfacl -Rm u:472:rX site/grafana site/admin-password
+   setfacl -Rm u:472:rX site/grafana
    setfacl -Rm u:10001:rX site/capture
    ```
 
@@ -64,7 +64,7 @@ Restrict 8443 at the host/network firewall to the two hosts and 3000 to the mana
 
 4. Open `https://<node-dns>:3000` on either node. Check the CX-OP datasource health, both dashboards and the pipeline alert group. Configure an actual notification route/contact on each Grafana instance. Test notification delivery, use node-specific sender identities, and handle duplicate notifications from the two independent evaluators. To provide one UI URL, supply an external health-checked load balancer/DNS or use the second URL during failure. Grafana local users, annotations and contact-point changes must be backed up or managed separately on both nodes. Monitor both hosts from outside the pair to detect total outage.
 
-5. Configure external backups on **each** VM. The unit reads `/opt/cxop/.env` as a systemd EnvironmentFile, so use simple literal values. Create an encrypted bucket in a separate failure domain and restrict credentials to the node-specific prefix. Enable object versioning/immutability appropriate to your policy and test the permissions needed for multipart upload and retry. Each UTC day gets a separate complete backup prefix. Configure bucket lifecycle by backup-set age, including noncurrent versions. Do not expire parts of a still-retained set. Plan for backup cost independently of local 365-day retention. Protect the manifests and infrastructure config off-host too. [vmbackup](https://docs.victoriametrics.com/victoriametrics/vmbackup/)
+5. Configure the seven-day local backup job on **each** VM. See [Runtime.md](../Runtime.md#start-and-verify-a-database-backup) for optional S3 copies and automatic rotation. The unit reads `/opt/cxop/.env` as a systemd EnvironmentFile, so use simple literal values. Create an encrypted bucket in a separate failure domain and restrict credentials to the node-specific prefix. Enable object versioning/immutability appropriate to your policy and test the permissions needed for multipart upload and retry. Each UTC day gets a separate complete backup prefix. The job expires managed dated sets; configure bucket lifecycle for noncurrent versions. Do not expire parts of a still-retained set. Plan for backup cost independently of local 365-day retention. Protect the manifests and infrastructure config off-host too. [vmbackup](https://docs.victoriametrics.com/victoriametrics/vmbackup/)
 
    ```bash
    sudo install -m 0644 deploy/cxop-backup.{service,timer} /etc/systemd/system/
