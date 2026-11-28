@@ -1,0 +1,137 @@
+{
+  "version": "3.0.4.4",
+  "ap_identity": "automatic",
+  "reconnect": {
+    "initial_seconds": 1,
+    "max_seconds": 10
+  },
+  "streams": {
+    "ap-monitoring": {
+      "api_version": "v1alpha1",
+      "endpoint": "/v1alpha1/demo",
+      "event_types": [
+        "demo.ap.system-stats",
+        "demo.ap.info",
+        "demo.ap.radio-info",
+        "demo.ap.radio-stats",
+        "demo.ap.port-stats",
+        "demo.ap.vapinfo",
+        "demo.ap.portinfo",
+        "demo.ap.wlaninfo",
+        "demo.ap.tunnelinfo",
+        "demo.ap.vapstat",
+        "demo.ap.modemstat",
+        "demo.ap.tunnelstat",
+        "demo.ap.ipprobestat",
+        "demo.ap.rolestat",
+        "demo.ap.ssidstat",
+        "demo.ap.vlanstat"
+      ]
+    },
+    "alert": {
+      "api_version": "v1",
+      "endpoint": "/v1/demo-alerts",
+      "event_types": [
+        "demo.alert.changed"
+      ]
+    },
+    "unified-client": {
+      "api_version": "v1",
+      "endpoint": "/v1/demo-clients",
+      "event_types": [
+        "demo.client.observation"
+      ]
+    }
+  },
+  "metric_units": {
+    "ap_demo_cpu_utilization_percent": "ms",
+    "ap_demo_memory_utilization_percent": "ms",
+    "ap_demo_reported_up": "ms",
+    "ap_ethernet_tx_bytes_total": "ms",
+    "ap_ethernet_rx_bytes_total": "ms",
+    "ap_ethernet_capacity_bps": "ms",
+    "ap_demo_last_up_seconds": "ms",
+    "ap_stream_radio_channel_utilization_percent": "ms",
+    "ap_stream_radio_tx_utilization_percent": "ms",
+    "ap_stream_radio_rx_utilization_percent": "ms",
+    "ap_stream_radio_non_wifi_interference_percent": "ms",
+    "ap_stream_radio_noise_floor_dbm": "ms",
+    "ap_stream_radio_channel_quality": "ms",
+    "ap_stream_radio_frame_retries_percent": "ms",
+    "ap_stream_radio_frame_drops_percent": "ms",
+    "ap_stream_radio_frame_retries_total": "ms",
+    "ap_stream_radio_frame_drops_total": "ms",
+    "ap_stream_radio_tx_bytes_total": "ms",
+    "ap_stream_radio_rx_bytes_total": "ms",
+    "ap_stream_radio_info_seconds": "ms",
+    "ap_monitor_system_power_consumption": "ms",
+    "ap_monitor_device_uptime": "ms",
+    "ap_monitor_port_tx_pkts": "ms",
+    "ap_monitor_port_rx_pkts": "ms",
+    "ap_monitor_port_total_frame_errors": "ms",
+    "ap_monitor_port_frame_error": "ms",
+    "ap_monitor_port_total_frame_drops": "ms",
+    "ap_monitor_port_frame_drops": "ms",
+    "ap_monitor_port_total_crc": "ms",
+    "ap_monitor_port_crc": "ms",
+    "ap_monitor_port_total_collision": "ms",
+    "ap_monitor_port_collision": "ms",
+    "ap_monitor_modem_tx_bytes": "ms",
+    "ap_monitor_modem_rx_bytes": "ms",
+    "ap_monitor_modem_cellular_signal": "ms",
+    "ap_monitor_modem_cellular_sinr": "ms",
+    "ap_monitor_probe_loss_percentage": "ms",
+    "ap_monitor_probe_latency": "ms",
+    "ap_monitor_probe_jitter": "ms",
+    "ap_monitor_probe_mos": "ms",
+    "ap_monitor_tunnel_uptime": "ms",
+    "ap_monitor_tunnel_tx_bytes": "ms",
+    "ap_monitor_tunnel_rx_bytes": "ms",
+    "ap_monitor_tunnel_tx_pkts": "ms",
+    "ap_monitor_tunnel_rx_pkts": "ms",
+    "ap_monitor_vap_tx_bytes": "ms",
+    "ap_monitor_vap_rx_bytes": "ms",
+    "ap_monitor_role_tx_bytes": "ms",
+    "ap_monitor_role_rx_bytes": "ms",
+    "ap_monitor_ssid_tx_bytes": "ms",
+    "ap_monitor_ssid_rx_bytes": "ms",
+    "ap_monitor_vlan_tx_bytes": "ms",
+    "ap_monitor_vlan_rx_bytes": "ms"
+  },
+  "client_measurements": {
+    "frame_counters": "cumulative",
+    "snr_unit": "dB",
+    "detail_table": true
+  },
+  "ap_reporting": {
+    "probe": {
+      "192.0.2.1|2|20|1|Demo-Tunnel": "school-gateway"
+    },
+    "ssid": {
+      "Demo-Learning": "learning"
+    },
+    "role": {
+      "Demo-Student": "student"
+    },
+    "vlan": {
+      "20": "vlan20"
+    },
+    "tunnel": {
+      "Demo-Tunnel": "primary"
+    },
+    "vap": {
+      "0a:00:00:00:00:01": "vap1",
+      "0a:00:00:00:00:02": "vap2",
+      "0a:00:00:00:00:03": "vap3",
+      "0a:00:00:00:00:04": "vap4",
+      "0a:00:00:00:00:05": "vap5",
+      "0a:00:00:00:00:06": "vap6",
+      "0a:00:00:00:00:07": "vap7",
+      "0a:00:00:00:00:08": "vap8",
+      "0a:00:00:00:00:09": "vap9",
+      "0a:00:00:00:00:0a": "vap10",
+      "0a:00:00:00:00:0b": "vap11",
+      "0a:00:00:00:00:0c": "vap12"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "mode": "client_credentials",
+  "token_endpoint": "https://issuer.example.invalid/REPLACE_WITH_LOCAL_TOKEN_ENDPOINT",
+  "client_auth": "client_secret_basic",
+  "client_id_file": "client-id",
+  "client_secret_file": "client-secret"
+}

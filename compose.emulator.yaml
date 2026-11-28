@@ -1,0 +1,96 @@
+name: cxop-emulator
+
+x-python: &python
+  image: cxop-emulator-python:local
+  pull_policy: never
+services:
+  init:
+    <<: *python
+    build: .
+    user: "0:0"
+    command: ["python", "/demo/start.py", "sh", "/demo/init.sh"]
+    volumes:
+      - ${EMULATOR_WORKSPACES_FILE:-./config/emulator/workspaces.json}:/demo-workspaces.json:ro
+      - ./emulator:/demo:ro
+      - ./schemas/3.0.4.4:/schema:ro
+      - ./tools:/tools:ro
+      - config:/config
+      - keys:/keys
+      - pki:/pki
+      - workspace_outbox:/data
+  emulator:
+    <<: *python
+    depends_on: {init: {condition: service_completed_successfully}}
+    command: ["python", "/demo/start.py", "python", "/demo/server.py"]
+    environment:
+      PYTHONPATH: /config/plugins/v3044
+    healthcheck:
+      test: ["CMD", "python", "/demo/start.py", "--health"]
+      interval: 5s
+      timeout: 4s
+      retries: 5
+    volumes:
+      - ./emulator:/demo:ro
+      - config:/config:ro
+      - keys:/keys:ro
+      - ${EMULATOR_WORKSPACES_FILE:-./config/emulator/workspaces.json}:/demo-workspaces.json:ro
+  collector:
+    <<: *python
+    command: ["python", "/demo/start.py", "python", "-m", "cxop.service"]
+    depends_on:
+      init: {condition: service_completed_successfully}
+      emulator: {condition: service_healthy}
+      gateway: {condition: service_started}
+    environment:
+      CXOP_LOKI_PUSH_URL: http://loki:3100/loki/api/v1/push
+      ROLE: active
+      VM1_HOST: vm1
+      VM2_HOST: vm2
+    volumes:
+      - ./emulator:/demo:ro
+      - ${EMULATOR_WORKSPACES_FILE:-./config/emulator/workspaces.json}:/demo-workspaces.json:ro
+      - config:/config:ro
+      - ${EMULATOR_CAPTURE_FILE:-./config/emulator/streaming/capture.json}:/config/capture.json:ro
+      - pki:/pki:ro
+      - workspace_outbox:/data
+  gateway:
+    image: haproxy:3.2-alpine
+    user: "10001:10001"
+    depends_on:
+      init: {condition: service_completed_successfully}
+      storage1: {condition: service_started}
+      storage2: {condition: service_started}
+    volumes: [./config/emulator/gateway/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro, keys:/keys:ro]
+    networks: {default: {aliases: [vm1, vm2]}}
+  storage1: &storage
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command: [-storageDataPath=/storage, -retentionPeriod=1d, -dedup.minScrapeInterval=1ms, -promscrape.config=/etc/scrape.yml]
+    volumes: [replica1:/storage, ./config/emulator/storage/scrape.yml:/etc/scrape.yml:ro]
+  storage2:
+    <<: *storage
+    volumes: [replica2:/storage, ./config/emulator/storage/scrape.yml:/etc/scrape.yml:ro]
+  loki:
+    image: grafana/loki:3.5.7
+    command: ["-config.file=/etc/loki/demo.yml"]
+    restart: unless-stopped
+    volumes: [alert_data:/loki, ./config/emulator/loki.yml:/etc/loki/demo.yml:ro]
+  grafana:
+    image: grafana/grafana:13.3.2
+    depends_on: [storage1]
+    ports: ["127.0.0.1:${DEMO_GRAFANA_PORT:-3300}:3000"]
+    env_file: ./config/emulator/grafana/server.env
+    entrypoint: ["/bin/sh", "/demo-grafana-start.sh"]
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/emulator/grafana/start.sh:/demo-grafana-start.sh:ro
+      - ./config/emulator/grafana/dashboards:/dashboards:ro
+      - ./config/emulator/grafana/provisioning:/etc/grafana/provisioning:ro
+volumes:
+  config:
+  keys:
+  pki:
+  workspace_outbox:
+  alert_data:
+  grafana_data:
+  replica1:
+  replica2:

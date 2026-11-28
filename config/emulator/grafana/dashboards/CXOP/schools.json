@@ -1,0 +1,1982 @@
+{
+  "uid": "cxop-schools",
+  "title": "Schools",
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 100,
+      "title": "School health now",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 1,
+      "title": "Total APs",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "APs in the selected school inventory.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count by(site_id) (max by(ap,site_id,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))",
+          "instant": true,
+          "range": false,
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "APs with no recent report",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "description": "No accepted AP Monitoring report in 5 minutes. A status-only update counts as a report.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "WITH (roster=max by(ap,site_id,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), dated=(max by(ap,site_id)(cxop_inventory_ap_data_seconds{workspace=\"$workspace\",site_id=\"$site\",source=\"stream\"}) * on(ap,site_id) group_left(ap_name) roster) or on(ap) 0*roster) count by(site_id)(dated < time()-300) or 0*count by(site_id)(roster)",
+          "instant": true,
+          "range": false,
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 30,
+      "title": "APs missing performance samples",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "description": "Inventory APs with no streamed CPU, memory or radio channel-utilization sample in 15 minutes. An AP reporting Down can also count here. Requires at least one of these measurements enabled in the workspace. A zero-valued sample counts as received.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "WITH (roster=group by(site_id,ap)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), reporting=group by(ap)(present_over_time({workspace=\"$workspace\",__name__=~\"ap_demo_cpu_utilization_percent|ap_demo_memory_utilization_percent|ap_stream_radio_channel_utilization_percent\"}[15m]))) (count by(site_id)(roster unless on(ap) reporting) or 0*count by(site_id)(roster))",
+          "instant": true,
+          "range": false,
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "APs down",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Fresh telemetry and an explicit recent down status.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "WITH (roster=max by(ap,site_id,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), dated=(max by(ap,site_id)(cxop_inventory_ap_data_seconds{workspace=\"$workspace\",site_id=\"$site\",source=\"stream\"}) * on(ap,site_id) group_left(ap_name) roster) or on(ap) 0*roster, observed=label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 1,\"last_status\",\"Up\") or label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 0,\"last_status\",\"Down\"), active=last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[5m]) * on(ap) group_left(ap_name,site_id) roster) count by(site_id)((active == 0) and on(ap) (dated >= time()-300)) or 0*count by(site_id)(roster)",
+          "instant": true,
+          "range": false,
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Overall client throughput",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Latest completed Central usage interval (TX + RX, bits/s). Holds the reported interval average for up to 20 minutes from its source timestamp. Gaps indicate older or missing samples.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "last_over_time(cxop_school_client_throughput_bps{workspace=\"$workspace\",site_id=\"$site\"}[20m])",
+          "instant": true,
+          "range": false,
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "graphMode": "none",
+        "textMode": "value",
+        "colorMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "title": "APs confirmed up",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Percentage of the selected school inventory with a fresh Up status and recent AP data. Missing and unknown APs stay in the denominator.",
+      "targets": [
+        {
+          "expr": "WITH (roster=max by(ap,site_id,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), dated=(max by(ap,site_id)(cxop_inventory_ap_data_seconds{workspace=\"$workspace\",site_id=\"$site\",source=\"stream\"}) * on(ap,site_id) group_left(ap_name) roster) or on(ap) 0*roster, observed=label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 1,\"last_status\",\"Up\") or label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 0,\"last_status\",\"Down\"), active=last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[5m]) * on(ap) group_left(ap_name,site_id) roster) 100 * (count by(site_id)((active == 1) and on(ap) (dated >= time()-300)) or 0*count by(site_id)(roster)) / count by(site_id)(roster)",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 11,
+      "title": "Associated clients",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Sum of AP client counts reported in the last 15 minutes. Partial when APs are silent.",
+      "targets": [
+        {
+          "expr": "sum by(site_id)((last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 12,
+      "title": "APs with radio telemetry",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Percent of inventory APs with a streamed channel-utilization sample in the past 15 minutes.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (100 * (count by(site_id)(group by(site_id,ap)((last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))) or 0*count by(site_id)(schoolRoster)) / count by(site_id)(schoolRoster))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 13,
+      "title": "APs with client events (any state)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Share of inventory APs with a wireless client observation in the last 15 minutes. Includes disconnects and failed connections, even for APs currently down.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (100 * (count by(site_id)(group by(site_id,ap)((last_over_time(ap_client_last_observation_seconds{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= time()-900)) or 0*count by(site_id)(schoolRoster)) / count by(site_id)(schoolRoster))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 101,
+      "title": "Where to investigate",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 14,
+      "title": "APs and radios to investigate",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Latest available readings within 15 minutes. Select an AP name for details. High airtime with high client demand suggests capacity pressure; compare interference and retries before adding APs. A single weak-SNR AP merits a coverage check. Empty means no matching evidence; check coverage above.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (WITH (f=(label_set(((((((last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 70) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) (last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 70)) * on(ap,radio,band) group_left(age_min) (count_values by(ap,radio,band)(\"age_min\", round((time()-(tlast_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Busy channel\",\"unit\",\"%\") or label_set(((((((last_over_time(ap_stream_radio_non_wifi_interference_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 15) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) (last_over_time(ap_stream_radio_non_wifi_interference_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 15)) * on(ap,radio,band) group_left(age_min) (count_values by(ap,radio,band)(\"age_min\", round((time()-(tlast_over_time(ap_stream_radio_non_wifi_interference_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Non-Wi-Fi interference\",\"unit\",\"%\") or label_set(((((((last_over_time(ap_stream_radio_frame_retries_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 10) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) (last_over_time(ap_stream_radio_frame_retries_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= 10)) * on(ap,radio,band) group_left(age_min) (count_values by(ap,radio,band)(\"age_min\", round((time()-(tlast_over_time(ap_stream_radio_frame_retries_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Radio retries\",\"unit\",\"%\") or label_set((((last_over_time(ap_client_snr_db{workspace=\"$workspace\",quantile=\"p10\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) < 20) * on(ap) group_left(age_min) (count_values by(ap)(\"age_min\", round((time()-(tlast_over_time(ap_client_snr_db{workspace=\"$workspace\",quantile=\"p10\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Low client p10 SNR\",\"unit\",\"dB\") or label_set((((last_over_time(ap_monitor_probe_loss_percentage{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) > 0) * on(ap,resource) group_left(age_min) (count_values by(ap,resource)(\"age_min\", round((time()-(tlast_over_time(ap_monitor_probe_loss_percentage{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Probe packet loss\",\"unit\",\"%\") or label_set(((((increase(ap_monitor_port_total_crc{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) and on(ap,port) group by(ap,port)(last_over_time(ap_rest_ethernet_tx_bps{workspace=\"$workspace\",role=\"uplink\"}[15m]))) > 0) * on(ap,port) group_left(age_min) (count_values by(ap,port)(\"age_min\", round((time()-(tlast_over_time(ap_monitor_port_total_crc{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Uplink CRC increase\",\"unit\",\"errors / 15 min\") or label_set(((((increase(ap_monitor_port_total_frame_drops{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) and on(ap,port) group by(ap,port)(last_over_time(ap_rest_ethernet_tx_bps{workspace=\"$workspace\",role=\"uplink\"}[15m]))) > 0) * on(ap,port) group_left(age_min) (count_values by(ap,port)(\"age_min\", round((time()-(tlast_over_time(ap_monitor_port_total_frame_drops{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))/60)))),\"finding\",\"Uplink drop increase\",\"unit\",\"drops / 15 min\")), c=count_values by(ap)(\"clients\", (last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))) ((f * on(ap) group_left(clients) c) or on(ap) f))",
+          "legendFormat": "",
+          "format": "table",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open selected AP",
+                    "url": "/d/cxop-simulator?var-workspace=${workspace:percentencode}&var-site=${site:percentencode}&var-name=${__data.fields[\"AP identifier\"]}&from=${__from}&to=${__to}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "ap": true,
+              "ap_name": true,
+              "radio": true,
+              "channel": true,
+              "band": true,
+              "resource": true,
+              "port": true,
+              "finding": true,
+              "unit": true,
+              "clients": true,
+              "age_min": true,
+              "Value": true
+            },
+            "renameByName": {
+              "ap": "AP identifier",
+              "ap_name": "Name",
+              "radio": "Radio",
+              "channel": "Last known channel",
+              "band": "Band",
+              "resource": "Probe",
+              "port": "Port",
+              "finding": "Finding",
+              "unit": "Unit",
+              "clients": "Clients on AP",
+              "age_min": "Reading age (min)",
+              "Value": "Observed value"
+            },
+            "indexByName": {
+              "ap_name": 0,
+              "finding": 1,
+              "Value": 2,
+              "unit": 3,
+              "band": 4,
+              "radio": 5,
+              "channel": 6,
+              "clients": 7,
+              "age_min": 8,
+              "resource": 9,
+              "port": 10,
+              "ap": 11
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 15,
+      "title": "Busy radio minutes in the last 24 hours",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Each observed five-minute bin counts once when every reported channel utilization is at least 70%. Sparse bins are estimates; minutes may be spread across the day. Capacity hours applies here and to recurring pressure. Channel and client count show latest context.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (WITH (f=((((sum_over_time(((((min_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[5m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70) and on() ((vector($schedule) == 0) or ((hour(vector(time()+8*3600)) >= 7) and (hour(vector(time()+8*3600)) < 17) and (day_of_week(vector(time()+8*3600)) >= 1) and (day_of_week(vector(time()+8*3600)) <= 5)))))[24h:5m])*5) > 0) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) (sum_over_time(((((min_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[5m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70) and on() ((vector($schedule) == 0) or ((hour(vector(time()+8*3600)) >= 7) and (hour(vector(time()+8*3600)) < 17) and (day_of_week(vector(time()+8*3600)) >= 1) and (day_of_week(vector(time()+8*3600)) <= 5)))))[24h:5m])*5) > 0), c=count_values by(ap)(\"clients\", (last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))) ((f * on(ap) group_left(clients) c) or on(ap) f))",
+          "legendFormat": "",
+          "format": "table",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open selected AP",
+                    "url": "/d/cxop-simulator?var-workspace=${workspace:percentencode}&var-site=${site:percentencode}&var-name=${__data.fields[\"AP identifier\"]}&from=${__from}&to=${__to}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "ap": true,
+              "ap_name": true,
+              "radio": true,
+              "channel": true,
+              "band": true,
+              "resource": true,
+              "port": true,
+              "finding": true,
+              "unit": true,
+              "clients": true,
+              "age_min": true,
+              "Value": true
+            },
+            "renameByName": {
+              "ap": "AP identifier",
+              "ap_name": "Name",
+              "radio": "Radio",
+              "channel": "Last known channel",
+              "band": "Band",
+              "resource": "Probe",
+              "port": "Port",
+              "finding": "Finding",
+              "unit": "Unit",
+              "clients": "Clients on AP",
+              "age_min": "Reading age (min)",
+              "Value": "Busy minutes"
+            },
+            "indexByName": {
+              "ap_name": 0,
+              "finding": 1,
+              "Value": 2,
+              "unit": 3,
+              "band": 4,
+              "radio": 5,
+              "channel": 6,
+              "clients": 7,
+              "age_min": 8,
+              "resource": 9,
+              "port": 10,
+              "ap": 11
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 8
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Busy minutes",
+            "desc": true
+          }
+        ],
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 28,
+      "title": "Repeatedly busy radios in the past week",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Count of completed UTC-day evaluations in the past seven days with at least 30 observed busy minutes. Capacity hours applies. Partial collection can undercount. Compare with demand and interference before changing capacity.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (WITH (f=(((sum_over_time((((sum_over_time(((((min_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[5m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70) and on() ((vector($schedule) == 0) or ((hour(vector(time()+8*3600)) >= 7) and (hour(vector(time()+8*3600)) < 17) and (day_of_week(vector(time()+8*3600)) >= 1) and (day_of_week(vector(time()+8*3600)) <= 5)))))[24h:5m])*5)) >= bool 30)[7d:1d]) > 0) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) sum_over_time((((sum_over_time(((((min_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[5m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70) and on() ((vector($schedule) == 0) or ((hour(vector(time()+8*3600)) >= 7) and (hour(vector(time()+8*3600)) < 17) and (day_of_week(vector(time()+8*3600)) >= 1) and (day_of_week(vector(time()+8*3600)) <= 5)))))[24h:5m])*5)) >= bool 30)[7d:1d]) > 0), c=count_values by(ap)(\"clients\", (last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)))) ((f * on(ap) group_left(clients) c) or on(ap) f))",
+          "legendFormat": "",
+          "format": "table",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open selected AP",
+                    "url": "/d/cxop-simulator?var-workspace=${workspace:percentencode}&var-site=${site:percentencode}&var-name=${__data.fields[\"AP identifier\"]}&from=${__from}&to=${__to}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "ap": true,
+              "ap_name": true,
+              "radio": true,
+              "channel": true,
+              "band": true,
+              "resource": true,
+              "port": true,
+              "finding": true,
+              "unit": true,
+              "clients": true,
+              "age_min": true,
+              "Value": true
+            },
+            "renameByName": {
+              "ap": "AP identifier",
+              "ap_name": "Name",
+              "radio": "Radio",
+              "channel": "Last known channel",
+              "band": "Band",
+              "resource": "Probe",
+              "port": "Port",
+              "finding": "Finding",
+              "unit": "Unit",
+              "clients": "Clients on AP",
+              "age_min": "Reading age (min)",
+              "Value": "Days with pressure"
+            },
+            "indexByName": {
+              "ap_name": 0,
+              "finding": 1,
+              "Value": 2,
+              "unit": 3,
+              "band": 4,
+              "radio": 5,
+              "channel": 6,
+              "clients": 7,
+              "age_min": 8,
+              "resource": 9,
+              "port": 10,
+              "ap": 11
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "Days with pressure",
+            "desc": true
+          }
+        ],
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 102,
+      "title": "Capacity and client experience",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 6,
+      "title": "Client throughput over time (latest completed interval)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "description": "Latest completed Central usage interval (TX + RX, bits/s). Holds the reported interval average for up to 20 minutes from its source timestamp. Gaps indicate older or missing samples.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "last_over_time(cxop_school_client_throughput_bps{workspace=\"$workspace\",site_id=\"$site\"}[20m])",
+          "instant": false,
+          "range": true,
+          "legendFormat": "Latest completed interval"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "spanNulls": false,
+            "lineWidth": 2,
+            "fillOpacity": 5
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 16,
+      "title": "Associated clients over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Latest reported count per AP, summed across this school.",
+      "targets": [
+        {
+          "expr": "sum by(site_id)((last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "Associated clients",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Radio utilization over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "description": "Mean TX + RX airtime across reporting radios. Grouped by band and radio number. Missing fields are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "cxop_school_radio_utilization_percent{workspace=\"$workspace\",site_id=\"$site\"}",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{band}} / radio {{radio}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Channel utilization over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "description": "Mean channel busy percentage across reporting radios on each channel. Grouped by band and channel number. Missing fields are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "cxop_school_channel_utilization_percent{workspace=\"$workspace\",site_id=\"$site\"}",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{band}} / channel {{channel}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Associated clients by radio over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "description": "Sum of reported associated clients per polling snapshot. Grouped by band and radio number. Missing fields are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "cxop_school_radio_clients{workspace=\"$workspace\",site_id=\"$site\"}",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{band}} / radio {{radio}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Associated clients by channel over time",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "description": "Sum of reported associated clients per polling snapshot. Grouped by band and channel number. Missing fields are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "cxop_school_channel_clients{workspace=\"$workspace\",site_id=\"$site\"}",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{band}} / channel {{channel}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 17,
+      "title": "Busy radios and APs with weak client signal",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Counts among reporting radios or APs. SNR is evaluated separately for each AP. Review coverage before interpreting a decline.",
+      "targets": [
+        {
+          "expr": "sum by(site_id)(((last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))) >= bool 70))",
+          "legendFormat": "Radios at or above 70% busy",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        },
+        {
+          "expr": "sum by(site_id)(((last_over_time(ap_client_snr_db{workspace=\"$workspace\",quantile=\"p10\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))) < bool 20))",
+          "legendFormat": "APs with client p10 SNR below 20 dB",
+          "refId": "B",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "Wireless clients needing attention",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Counts of observed wireless clients in each state on APs with recent client telemetry. A failure rate requires connection-attempt counts.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (sum by(site_id,state)((last_over_time(ap_client_state_count{workspace=\"$workspace\",state=~\"Connecting|Failed|Blocked\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) and on(ap) ((last_over_time(ap_client_last_observation_seconds{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= time()-900)))",
+          "legendFormat": "{{state}} clients",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "Client frame retries, errors and drops",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Sum of reported frame rates across eligible connected clients.",
+      "targets": [
+        {
+          "expr": "sum by(site_id,direction,kind)((last_over_time(ap_client_frames_per_second{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "{{direction}} {{kind}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 20,
+      "title": "RF interference and retries",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Worst reporting radio in the selected school. Drill into the findings table to identify affected APs.",
+      "targets": [
+        {
+          "expr": "max by(site_id)((last_over_time(ap_stream_radio_non_wifi_interference_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "Non-Wi-Fi interference",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        },
+        {
+          "expr": "max by(site_id)((last_over_time(ap_stream_radio_frame_retries_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "Frame retries",
+          "refId": "B",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 26,
+      "title": "Busy radios by last known channel",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Counts of observed radios at or above 70% busy. Radios with missing channel metadata are grouped separately.",
+      "targets": [
+        {
+          "expr": "WITH (schoolRoster=max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})) (sum by(site_id,band,channel)(((((last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70) * on(ap,radio,band) group_left(channel) group by(ap,radio,band,channel)(topk by(ap,radio,band)(1,max by(ap,radio,band,channel)(cxop_inventory_radio_info{workspace=\"$workspace\"})))) or on(ap,radio,band) (last_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (schoolRoster)) >= bool 70)))",
+          "legendFormat": "{{band}} / channel {{channel}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 27,
+      "title": "Highest observed radio noise floor",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Highest radio noise floor (dBm) is shown here; use the investigation table for low client p10 SNR (dB).",
+      "targets": [
+        {
+          "expr": "max by(site_id,band)((last_over_time(ap_stream_radio_noise_floor_dbm{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))))",
+          "legendFormat": "{{band}} maximum noise floor",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dBm",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 70,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 103,
+      "title": "Infrastructure and demand history",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 21,
+      "title": "Uplink errors and drops",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Counter increases over 15 minutes for ports identified by REST as active reporting Ethernet uplinks. Inspect cabling or switch ports for a localized increase.",
+      "targets": [
+        {
+          "expr": "sum by(site_id)(((increase(ap_monitor_port_total_crc{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))) and on(ap,port) group by(ap,port)(last_over_time(ap_rest_ethernet_tx_bps{workspace=\"$workspace\",role=\"uplink\"}[15m]))))",
+          "legendFormat": "CRC errors",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        },
+        {
+          "expr": "sum by(site_id)(((increase(ap_monitor_port_total_frame_drops{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))) and on(ap,port) group by(ap,port)(last_over_time(ap_rest_ethernet_tx_bps{workspace=\"$workspace\",role=\"uplink\"}[15m]))))",
+          "legendFormat": "Frame drops",
+          "refId": "B",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 22,
+      "title": "APs with probe loss by target",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Number of reporting APs with loss above zero per configured probe alias. Correlated loss suggests checking the shared path.",
+      "targets": [
+        {
+          "expr": "sum by(site_id,resource)(max by(site_id,resource,ap)((last_over_time(ap_monitor_probe_loss_percentage{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})))) > bool 0)",
+          "legendFormat": "{{resource}}",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 78,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 23,
+      "title": "Peak associated clients · trailing 24 hours",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Peak observed school demand, sampled every five minutes. Use a seven-day or longer range to compare recurring peaks.",
+      "targets": [
+        {
+          "expr": "max_over_time((sum by(site_id)((last_over_time(ap_rest_clients{workspace=\"$workspace\"}[15m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"})))))[24h:5m])",
+          "legendFormat": "Peak clients",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 85,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 24,
+      "title": "Peak throughput · trailing 24 hours",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Highest reported interval-average throughput in each trailing day. Compare with known circuit capacity.",
+      "targets": [
+        {
+          "expr": "max_over_time(cxop_school_client_throughput_bps{workspace=\"$workspace\",site_id=\"$site\"}[24h])",
+          "legendFormat": "Peak bits/s",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 85,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 25,
+      "title": "Recurring radio pressure · trailing 24 hours",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "description": "Distinct radios with at least 30 observed busy minutes inside each trailing day. Choose a multi-day time range and Capacity hours to compare school days.",
+      "targets": [
+        {
+          "expr": "sum by(site_id)(((sum_over_time(((((min_over_time(ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\"}[5m]) * on(ap) group_left(site_id,ap_name) (max by(ap,site_id,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))) >= bool 70) and on() ((vector($schedule) == 0) or ((hour(vector(time()+8*3600)) >= 7) and (hour(vector(time()+8*3600)) < 17) and (day_of_week(vector(time()+8*3600)) >= 1) and (day_of_week(vector(time()+8*3600)) <= 5)))))[24h:5m])*5) >= bool 30))",
+          "legendFormat": "Radios with 30+ busy minutes",
+          "refId": "A",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 92,
+        "w": 24,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 104,
+      "title": "Complete AP inventory",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 99,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 5,
+      "title": "AP status and last report",
+      "type": "table",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 24,
+        "h": 10
+      },
+      "description": "REST inventory and AP status with IPv4, IPv6, firmware and model from the latest APInfo report in the 24 hours ending at the dashboard time. Select the AP name for details.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "WITH (roster=max by(ap,site_id,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), dated=(max by(ap,site_id)(cxop_inventory_ap_data_seconds{workspace=\"$workspace\",site_id=\"$site\",source=\"stream\"}) * on(ap,site_id) group_left(ap_name) roster) or on(ap) 0*roster, observed=label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 1,\"last_status\",\"Up\") or label_set((last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[365d]) * on(ap) group_left(ap_name,site_id) roster) == 0,\"last_status\",\"Down\"), active=last_over_time(ap_demo_reported_up{workspace=\"$workspace\"}[5m]) * on(ap) group_left(ap_name,site_id) roster, lastinfo=group by(ap,last_status)(observed) or on(ap) label_set(group by(ap)(roster),\"last_status\",\"Unknown\"), currentinfo=group by(ap,status)(label_set(active == 0,\"status\",\"Down\") or label_set(active == 1,\"status\",\"Up\")), enriched=dated * on(ap) group_left(last_status) lastinfo) (label_set(enriched < time()-300,\"status\",\"Missing\") or ((enriched >= time()-300) * on(ap) group_left(status) currentinfo) or label_set((enriched >= time()-300) unless on(ap) currentinfo,\"status\",\"Unknown\")) * 1000",
+          "instant": true,
+          "range": false,
+          "legendFormat": "",
+          "format": "table",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "topk by (ap) (1, max_over_time({source=\"cxop_ap_report\",kind=\"APInfo\",workspace=\"$workspace\",school=\"$site\"} | json ap=\"ap\", ipv4=\"ip_v4\", ipv6=\"ip_v6\", firmware=\"firmware_version\", model=\"model\", observed_ms=\"observed_ms\" | unwrap observed_ms | __error__=\"\" [24h]) by (ap, ipv4, ipv6, firmware, model))",
+          "queryType": "instant",
+          "datasource": {
+            "type": "loki",
+            "uid": "cxop-alerts"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "labelsToFields",
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          },
+          "options": {
+            "mode": "columns"
+          }
+        },
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "ap",
+            "mode": "outerTabular"
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "ap_name",
+                "config": {
+                  "id": "isNotNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "ap_name": true,
+              "ipv4": true,
+              "ipv6": true,
+              "model": true,
+              "firmware": true,
+              "status": true,
+              "Value #A": true,
+              "last_status": true,
+              "ap": true,
+              "Value": true
+            },
+            "indexByName": {
+              "ap_name": 0,
+              "ipv4": 1,
+              "ipv6": 2,
+              "model": 3,
+              "firmware": 4,
+              "status": 5,
+              "Value #A": 6,
+              "last_status": 7,
+              "ap": 8
+            },
+            "renameByName": {
+              "ap_name": "Name",
+              "ap": "AP identifier",
+              "model": "Model",
+              "firmware": "Firmware",
+              "ipv4": "IPv4 address",
+              "ipv6": "IPv6 address",
+              "status": "Status",
+              "last_status": "Last known status",
+              "Value #A": "Last reported data",
+              "Value": "Last reported data"
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Name",
+            "desc": false
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last reported data"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Never reported"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open selected AP",
+                    "url": "/d/cxop-simulator?var-workspace=${workspace:percentencode}&var-site=${site:percentencode}&var-name=${__data.fields[\"AP identifier\"]}&from=${__from}&to=${__to}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AP identifier"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom.viz",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Up": {
+                        "text": "Up",
+                        "color": "green"
+                      },
+                      "Down": {
+                        "text": "Down",
+                        "color": "red"
+                      },
+                      "Missing": {
+                        "text": "Missing",
+                        "color": "orange"
+                      },
+                      "Unknown": {
+                        "text": "Unknown",
+                        "color": "text"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "workspace",
+        "label": "Workspace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "label_values(cxop_inventory_ap_info{workspace!=\"\"}, workspace)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "site",
+        "label": "School",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "query_result(max by(site,site_id) (cxop_inventory_ap_info{workspace=\"$workspace\"}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "regex": "/site=\"(?<text>[^\"]+)\",\\s*site_id=\"(?<value>[^\"]+)\"/"
+      },
+      {
+        "name": "schedule",
+        "label": "Capacity hours",
+        "type": "custom",
+        "query": "All hours : 0, Weekdays 07–17 Singapore : 1",
+        "current": {
+          "text": "All hours",
+          "value": "0"
+        },
+        "options": [
+          {
+            "text": "All hours",
+            "value": "0",
+            "selected": true
+          },
+          {
+            "text": "Weekdays 07–17 Singapore",
+            "value": "1",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "tags": [
+    "cxop-fleet"
+  ],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "cxop-fleet"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cxop-telemetry"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["protobuf==7.36.2", "websockets==15.0.1", "prometheus-client==0.22.1"]
+
+[tool.setuptools]
+packages = ["cxop"]

@@ -1,0 +1,2309 @@
+{
+  "uid": "cxop-fleet-ap",
+  "title": "AP",
+  "schemaVersion": 39,
+  "tags": [
+    "cxop-fleet"
+  ],
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "cxop-fleet"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "workspace",
+        "label": "Workspace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "label_values(cxop_inventory_ap_info{workspace!=\"\"}, workspace)",
+        "refresh": 2,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "site",
+        "label": "School",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "query_result(max by(site,site_id) (cxop_inventory_ap_info{workspace=\"$workspace\"}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "regex": "/site=\"(?<text>[^\"]+)\",\\s*site_id=\"(?<value>[^\"]+)\"/"
+      },
+      {
+        "name": "name",
+        "label": "AP name",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "query_result(max by (ap, ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "regex": "/ap=\"(?<value>ap-[0-9a-f]+)\",\\s*ap_name=\"(?<text>[^\"]+)\"/"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 200,
+      "title": "AP overview",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 107,
+      "type": "timeseries",
+      "title": "AP uptime",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_device_uptime{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "uptime",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 1080,
+      "type": "timeseries",
+      "title": "Overall AP throughput by radio",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "8 * (rate(ap_stream_radio_tx_bytes_total{workspace=\"$workspace\",ap=\"$name\"}[5m]) + rate(ap_stream_radio_rx_bytes_total{workspace=\"$workspace\",ap=\"$name\"}[5m])) * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Combined TX and RX data-frame throughput in bits per second for each radio. Uses a five-minute rate for each cumulative byte counter before adding the two directions.",
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "title": "CPU utilization",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(ap_cpu_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} or on(ap) ap_rest_cpu_percent{workspace=\"$workspace\",ap=\"$name\"}) * on(ap) group_left(site,ap_name) max by(ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{ap_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "title": "AP memory utilization",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "light-blue"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(ap_memory_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} or on(ap) ap_rest_memory_percent{workspace=\"$workspace\",ap=\"$name\"}) * on(ap) group_left(site,ap_name) max by(ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{ap_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "id": 4,
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 7
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 106,
+      "type": "timeseries",
+      "title": "Power consumption (reported units)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_system_power_consumption{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "power consumption",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 35,
+      "title": "AP alerts",
+      "type": "table",
+      "datasource": {
+        "type": "loki",
+        "uid": "cxop-alerts"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 10
+      },
+      "description": "Newest 1000 alert events affecting the selected AP. Scroll inside the table. Narrow the time range to inspect older events.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "cxop-alerts"
+          },
+          "expr": "{source=\"cxop_alert\",workspace=\"$workspace\"} | json | ap = \"$name\" | keep source, workspace",
+          "queryType": "range",
+          "editorMode": "code",
+          "maxLines": 1000,
+          "direction": "backward"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "Line",
+            "format": "json",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "Time": true,
+              "name": true,
+              "severity": true,
+              "state": true,
+              "operation": true,
+              "summary": true
+            },
+            "renameByName": {
+              "name": "Alert",
+              "severity": "Severity",
+              "state": "State",
+              "operation": "Operation",
+              "summary": "Summary"
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Time",
+            "desc": true
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {}
+      }
+    },
+    {
+      "id": 206,
+      "title": "Radio health and configuration",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "title": "Current radio utilization - ${name:text}",
+      "type": "bargauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_rest_radio_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by (ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "id": 301,
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "options": {}
+    },
+    {
+      "title": "Selected AP - channel utilization",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_rest_radio_utilization_percent{workspace=\"$workspace\"} * on(ap) group_left(site,ap_name) max by (ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "id": 302,
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 370,
+      "type": "timeseries",
+      "title": "Radio airtime and non-Wi-Fi interference",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_channel_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Channel busy",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "ap_stream_radio_tx_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / TX airtime",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "ap_stream_radio_rx_utilization_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / RX airtime",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "ap_stream_radio_non_wifi_interference_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Non-Wi-Fi interference",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 371,
+      "type": "timeseries",
+      "title": "Noise floor",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_noise_floor_dbm{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Noise floor",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dBm",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 372,
+      "type": "timeseries",
+      "title": "Frame retries and drops",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_frame_retries_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Retries",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "ap_stream_radio_frame_drops_percent{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Drops",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 373,
+      "type": "timeseries",
+      "title": "Channel quality score",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_channel_quality{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Quality",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 50,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 374,
+      "type": "timeseries",
+      "title": "Radio traffic - reported bytes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_tx_bytes_total{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / TX",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "ap_stream_radio_rx_bytes_total{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / RX",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 375,
+      "type": "timeseries",
+      "title": "Reported retry and drop counts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_stream_radio_frame_retries_total{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Retries",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "ap_stream_radio_frame_drops_total{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}} / {{band}} / Drops",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 376,
+      "type": "table",
+      "title": "Radio details",
+      "description": "Last reported configuration for each mapped radio. Missing fields display as Unknown. TX power uses the source value.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(topk by(ap,radio)(1,cxop_inventory_radio_info{workspace=\"$workspace\",ap=\"$name\"}) * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})) * 1000",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "radio": true,
+              "band": true,
+              "channel": true,
+              "bandwidth": true,
+              "mode": true,
+              "status": true,
+              "transmit_power": true,
+              "chan_reason": true,
+              "eirp_reason": true,
+              "Value": true
+            },
+            "renameByName": {
+              "radio": "Radio",
+              "band": "Band",
+              "channel": "Channel",
+              "bandwidth": "Width",
+              "mode": "Mode",
+              "status": "Status",
+              "transmit_power": "TX power (reported)",
+              "chan_reason": "Last channel change reason",
+              "eirp_reason": "Last power change reason",
+              "Value": "Info last reported"
+            },
+            "indexByName": {
+              "radio": 0,
+              "band": 1,
+              "channel": 2,
+              "bandwidth": 3,
+              "mode": 4,
+              "status": 5,
+              "transmit_power": 6,
+              "chan_reason": 7,
+              "eirp_reason": 8,
+              "Value": 9
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Info last reported"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 207,
+      "title": "Clients",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "title": "Associated clients over time - ${name:text}",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_rest_clients{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by (ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{ap_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "id": 403,
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "title": "Clients by radio - ${name:text}",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_rest_radio_clients{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by (ap,site,ap_name) (cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Radio {{radio}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "id": 404,
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 460,
+      "title": "Wireless clients by connection state",
+      "type": "timeseries",
+      "description": "Latest observed state per distinct client at this AP. Entries expire after 15 minutes without applicable observations.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_client_state_count{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 461,
+      "title": "Wireless client signal quality",
+      "type": "timeseries",
+      "description": "Nearest-rank median and 10th percentile of the most recent usable SNR per connected client (five-minute window).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 93,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dB",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_client_snr_db{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{quantile}}"
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 462,
+      "title": "Wireless client retries, drops and errors",
+      "type": "timeseries",
+      "description": "Sum of recent per-client frame rates on this AP, from consecutive cumulative observations. First reports, resets and intervals across reassociations are excluded.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 101,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: frames/s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_client_frames_per_second{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{direction}} {{kind}}"
+        }
+      ],
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 463,
+      "title": "Individual client observations",
+      "type": "table",
+      "datasource": {
+        "type": "loki",
+        "uid": "cxop-alerts"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 24,
+        "h": 10
+      },
+      "description": "Newest 1000 state and stats reports for this AP in the selected time range. Each row is one report. Empty fields were unavailable for that report.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "cxop-alerts"
+          },
+          "expr": "{source=\"cxop_client_detail\",workspace=\"$workspace\"} | json | ap = \"$name\" | site_id = \"$site\" | keep source, workspace",
+          "queryType": "range",
+          "editorMode": "code",
+          "maxLines": 1000,
+          "direction": "backward"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "Line",
+            "format": "json",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "Time": true,
+              "client": true,
+              "report": true,
+              "client_type": true,
+              "status": true,
+              "snr_db": true,
+              "wireless_band": true,
+              "wireless_channel": true,
+              "phy_type": true,
+              "tx_bytes": true,
+              "rx_bytes": true,
+              "tx_retry_frames": true,
+              "tx_drop_frames": true,
+              "tx_error_frames": true,
+              "rx_retry_frames": true,
+              "rx_drop_frames": true,
+              "rx_error_frames": true
+            },
+            "renameByName": {
+              "Time": "Time",
+              "client": "Client ID",
+              "report": "Report",
+              "client_type": "Client type",
+              "status": "Connection state",
+              "snr_db": "SNR (dB)",
+              "wireless_band": "Band",
+              "wireless_channel": "Channel",
+              "phy_type": "Wi-Fi PHY",
+              "tx_bytes": "TX bytes",
+              "rx_bytes": "RX bytes",
+              "tx_retry_frames": "TX retry frames",
+              "tx_drop_frames": "TX drop frames",
+              "tx_error_frames": "TX error frames",
+              "rx_retry_frames": "RX retry frames",
+              "rx_drop_frames": "RX drop frames",
+              "rx_error_frames": "RX error frames"
+            },
+            "indexByName": {
+              "Time": 0,
+              "client": 1,
+              "report": 2,
+              "client_type": 3,
+              "status": 4,
+              "snr_db": 5,
+              "wireless_band": 6,
+              "wireless_channel": 7,
+              "phy_type": 8,
+              "tx_bytes": 9,
+              "rx_bytes": 10,
+              "tx_retry_frames": 11,
+              "tx_drop_frames": 12,
+              "tx_error_frames": 13,
+              "rx_retry_frames": 14,
+              "rx_drop_frames": 15,
+              "rx_error_frames": 16
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Time",
+            "desc": true
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {}
+      }
+    },
+    {
+      "id": 201,
+      "title": "Ethernet health",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 119,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 100,
+      "type": "timeseries",
+      "title": "Ethernet frame health (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_port_frame_error{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / frame error",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_port_frame_drops{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / frame drops",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ap_monitor_port_crc{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / crc",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ap_monitor_port_collision{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / collision",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 120,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 101,
+      "type": "timeseries",
+      "title": "Ethernet errors, drops, CRC and collisions (counts)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_port_total_frame_errors{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / total frame errors",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_port_total_frame_drops{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / total frame drops",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "C",
+          "expr": "ap_monitor_port_total_crc{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / total crc",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "D",
+          "expr": "ap_monitor_port_total_collision{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / total collision",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 120,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 102,
+      "type": "timeseries",
+      "title": "Ethernet packets",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_port_tx_pkts{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / tx pkts",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_port_rx_pkts{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "Port {{port}} / rx pkts",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 128,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 202,
+      "title": "Network path quality",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 136,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 103,
+      "type": "timeseries",
+      "title": "Probe packet loss",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_probe_loss_percentage{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / loss percentage",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 137,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 105,
+      "type": "timeseries",
+      "title": "Probe mean opinion score",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_probe_mos{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / mos",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 137,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 104,
+      "type": "timeseries",
+      "title": "Probe latency and jitter (reported units)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_probe_latency{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / latency",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_probe_jitter{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / jitter",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 145,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 204,
+      "title": "Wireless networks and traffic",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 153,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 114,
+      "type": "timeseries",
+      "title": "SSID traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_ssid_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_ssid_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 154,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 115,
+      "type": "timeseries",
+      "title": "Virtual AP traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_vap_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_vap_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 154,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 116,
+      "type": "timeseries",
+      "title": "VLAN traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_vlan_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_vlan_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 162,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 117,
+      "type": "timeseries",
+      "title": "User role traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_role_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_role_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 162,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 205,
+      "title": "Tunnels and cellular uplink",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 170,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 108,
+      "type": "timeseries",
+      "title": "Tunnel traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_tunnel_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_tunnel_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 171,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 109,
+      "type": "timeseries",
+      "title": "Tunnel packets",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_tunnel_tx_pkts{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / tx pkts",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_tunnel_rx_pkts{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / rx pkts",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 171,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 110,
+      "type": "timeseries",
+      "title": "Tunnel uptime",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_tunnel_uptime{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "{{resource}} / uptime",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 179,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 111,
+      "type": "timeseries",
+      "title": "Cellular modem traffic",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_modem_tx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "tx bytes",
+          "range": true,
+          "instant": false
+        },
+        {
+          "refId": "B",
+          "expr": "ap_monitor_modem_rx_bytes{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "rx bytes",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 179,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 112,
+      "type": "timeseries",
+      "title": "Cellular signal (reported value)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_modem_cellular_signal{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "cellular signal",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 187,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    },
+    {
+      "id": 113,
+      "type": "timeseries",
+      "title": "Cellular SINR (reported value)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ap_monitor_modem_cellular_sinr{workspace=\"$workspace\",ap=\"$name\"} * on(ap) group_left(site,ap_name) max by(ap,site,ap_name)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"})",
+          "legendFormat": "cellular sinr",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 187,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5,
+            "spanNulls": false
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "maxHeight": 280
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      }
+    }
+  ]
+}

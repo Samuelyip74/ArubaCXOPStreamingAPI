@@ -1,0 +1,10 @@
+apiVersion: 1
+datasources:
+  - name: Simulated AP telemetry
+    type: prometheus
+    uid: cxop-vm
+    url: http://storage1:8428
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 3s

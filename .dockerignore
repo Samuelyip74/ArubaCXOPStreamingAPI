@@ -1,0 +1,5 @@
+*
+!pyproject.toml
+!cxop
+!cxop/*.py
+cxop/__pycache__

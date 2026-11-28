@@ -1,0 +1,22 @@
+{
+  "uid": "cxop-aps",
+  "title": "CX-OP 3.0.4.4 access points",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "AP status and measurements",
+      "options": {
+        "mode": "markdown",
+        "content": "AP status is unavailable until the installed CX-OP release and its status semantics are verified. No AP measurement mappings are supplied. Generate this dashboard from the approved metric registry during commissioning (see the runbook)."
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      }
+    }
+  ]
+}

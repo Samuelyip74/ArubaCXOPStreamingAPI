@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up this CX-OP storage instance to external object storage
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/cxop
+EnvironmentFile=/opt/cxop/.env
+ExecStart=/bin/sh /opt/cxop/deploy/backup.sh

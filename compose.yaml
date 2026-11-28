@@ -1,0 +1,113 @@
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: local
+    options: {max-size: "20m", max-file: "3"}
+
+services:
+  storage:
+    <<: *service
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=365d
+      - -dedup.minScrapeInterval=1ms
+      - -promscrape.config=/etc/scrape.yml
+      - -storage.minFreeDiskSpaceBytes=2GiB
+    environment: &hosts
+      VM1_HOST: ${VM1_HOST:?required}
+      VM2_HOST: ${VM2_HOST:?required}
+    volumes:
+      - ${DATA}/storage:/storage
+      - ./config/production/storage/scrape.yml:/etc/scrape.yml:ro
+      - ${SITE}/client:/pki:ro
+    mem_limit: 8g
+    cpus: 4
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8428/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  collector:
+    <<: *service
+    build: .
+    init: true
+    stop_grace_period: 40s
+    environment:
+      <<: *hosts
+      CXOP_LOKI_PUSH_URL: ${CXOP_LOKI_PUSH_URL:-}
+      CXOP_LOKI_CA: ${CXOP_LOKI_CA:-}
+      ROLE: ${ROLE:?required}
+      OUTBOX_BYTES: ${OUTBOX_BYTES}
+      RESERVE_BYTES: ${RESERVE_BYTES}
+      COMMIT_MAX_FRAMES: ${COMMIT_MAX_FRAMES:-64}
+      COMMIT_WAIT_MS: ${COMMIT_WAIT_MS:-10}
+      CXOP_CA: ${CXOP_CA:-}
+      CXOP_STREAM_ENABLED: ${CXOP_STREAM_ENABLED:-true}
+      CXOP_INVENTORY_URL: ${CXOP_INVENTORY_URL:-}
+      CXOP_INVENTORY_TOKEN_FILE: ${CXOP_INVENTORY_TOKEN_FILE:-}
+      CXOP_INVENTORY_TOKEN_ENDPOINT: ${CXOP_INVENTORY_TOKEN_ENDPOINT:-}
+      CXOP_INVENTORY_CLIENT_AUTH: ${CXOP_INVENTORY_CLIENT_AUTH:-client_secret_post}
+    volumes:
+      - ${SITE}/capture:/config:ro
+      - ${SITE}/client:/pki:ro
+      - ${DATA}/outbox:/data
+      - ${DATA}/status:/status:ro
+    mem_limit: 1g
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9108/metrics',timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  gateway:
+    <<: *service
+    image: haproxy:3.2-alpine
+    environment: *hosts
+    ports: ["${BIND_IP}:8443:8443"]
+    volumes:
+      - ./config/production/gateway/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${SITE}/client:/pki:ro
+      - ${SITE}/gateway:/server:ro
+    mem_limit: 256m
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8429/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.3.2
+    env_file: ./config/production/grafana/server.env
+    environment:
+      CXOP_LOKI_QUERY_URL: ${CXOP_LOKI_QUERY_URL:-http://localhost:3100}
+      CXOP_LOKI_QUERY_AUTH: ${CXOP_LOKI_QUERY_AUTH:-}
+    ports: ["${BIND_IP}:${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - ${DATA}/grafana:/var/lib/grafana
+      - ${SITE}/grafana:/tls:ro
+      - ${SITE}/admin-password:/run/secrets/password:ro
+      - ./config/production/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/production/grafana/dashboards:/dashboards:ro
+      - ./config/production/grafana/fleet:/fleet:ro
+    mem_limit: 1g
+    cpus: 2
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO", "/dev/null", "https://127.0.0.1:3000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  backup:
+    profiles: [maintenance]
+    image: victoriametrics/vmbackup:v1.157.0
+    volumes:
+      - ${DATA}/storage:/storage:ro
+      - ${SITE}/backup-credentials:/run/secrets/cloud:ro
+    entrypoint: ["/vmbackup-prod", "-storageDataPath=/storage", "-snapshot.createURL=http://storage:8428/snapshot/create", "-credsFilePath=/run/secrets/cloud"]
+    command: ["-dst=${BACKUP_ROOT:?external bucket required}"]

@@ -1,0 +1,14 @@
+{
+  "version": "3.0.4.4",
+  "ap_identity": "automatic",
+  "credentials": {"mode": "access_token_file", "access_token_file": "token"},
+  "reconnect": {"initial_seconds": 2, "max_seconds": 60},
+  "streams": {
+    "ap-monitoring": {
+      "api_version": "v1",
+      "endpoint": "wss://cxop.example.invalid/v1/REPLACE_WITH_VERIFIED_PATH",
+      "event_types": []
+    }
+  },
+  "metric_units": {}
+}

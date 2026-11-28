@@ -1,0 +1,26 @@
+[
+  {
+    "id": "emulator",
+    "inventory_url": "https://emulator:8443/network-monitoring/v1/aps",
+    "stream_base_url": "wss://emulator:8443",
+    "token_endpoint": "https://emulator:8444/oauth/token",
+    "client_auth": "client_secret_post",
+    "client_id_file": "client-id",
+    "client_secret_file": "client-secret",
+    "private_ca": true,
+    "stream_enabled": true,
+    "simulation": {
+      "aps": 12,
+      "schools": 3,
+      "frames_per_second": 16
+    },
+    "rest_metrics": [
+      "aps",
+      "radios",
+      "clients",
+      "throughput",
+      "ethernet"
+    ],
+    "rest_poll_seconds": 30
+  }
+]

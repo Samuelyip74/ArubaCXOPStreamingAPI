@@ -1,0 +1,12 @@
+apiVersion: 1
+datasources:
+  - name: CX-OP
+    uid: cxop-vm
+    type: prometheus
+    access: proxy
+    url: http://gateway:8429
+    isDefault: true
+    editable: false
+    jsonData:
+      prometheusType: Prometheus
+      timeInterval: 15s

@@ -1,0 +1,12 @@
+apiVersion: 1
+datasources:
+  - name: CXOP alerts
+    uid: cxop-alerts
+    type: loki
+    access: proxy
+    url: $CXOP_LOKI_QUERY_URL
+    editable: false
+    jsonData:
+      httpHeaderName1: Authorization
+    secureJsonData:
+      httpHeaderValue1: $CXOP_LOKI_QUERY_AUTH

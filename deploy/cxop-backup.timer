@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily CX-OP off-host snapshot
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

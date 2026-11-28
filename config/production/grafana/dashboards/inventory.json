@@ -1,0 +1,68 @@
+{
+  "uid": "cxop-rest-inventory",
+  "title": "CX-OP deployed AP inventory",
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "name": "site",
+        "label": "School",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "cxop-vm"
+        },
+        "query": "query_result(max by(site,site_id) (cxop_inventory_ap_info))",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "regex": "/site=\"(?<text>[^\"]+)\",\\s*site_id=\"(?<value>[^\"]+)\"/"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Managed APs at ${site:text}",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by(site, site_id, ap_name, ap) (cxop_inventory_ap_info{site_id=\"$site\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "renameByName": {
+              "site": "School",
+              "site_id": "Site ID",
+              "ap_name": "Device name",
+              "ap": "AP identifier"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

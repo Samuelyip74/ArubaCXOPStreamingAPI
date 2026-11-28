@@ -1,0 +1,27 @@
+{
+  "target_release": "3.0.4.4",
+  "source": "User-supplied Alerts v1 and Unified Client v1 schemas pasted in chat; original filenames and appliance-export checksums unavailable. Chat escaping normalized. alerts.proto and clients.proto are local filenames. Switch Monitoring v1 was supplied as a pasted-text attachment and copied byte-for-byte under the local filename switch.proto. The attachment does not establish the appliance release. AP Monitoring v1alpha1 was copied byte-for-byte from the supplied attachment under the local filename ap_v1alpha1.proto. Compatibility with the v1 endpoint has not been established.",
+  "compiler": "libprotoc 36.2",
+  "location_analytics_source": "User-supplied chat paste declaring network_services.location_analytics.v1alpha1. Escaping normalized under the local filename location_analytics_v1alpha1.proto. Original filename, appliance checksum and release compatibility are unverified.",
+  "location_source": "User-supplied chat paste declaring network_services.location.v1alpha1. Escaping normalized under the local filename location_v1alpha1.proto. Original filename, appliance checksum and release compatibility are unverified.",
+  "geofence_source": "User-supplied chat paste declaring network_services.geofence.v1alpha1. Escaping normalized under the local filename geofence_v1alpha1.proto. Original filename, appliance checksum and release compatibility are unverified.",
+  "audit_trail_source": "User-supplied chat paste declaring network_services.audit_trail.v1alpha1. Escaping normalized under the local filename audit_trail_v1alpha1.proto. Original filename, appliance checksum and release compatibility are unverified.",
+  "sha256": {
+    "proto/location_analytics_v1alpha1.proto": "b2d9e0429445c0ac610be1ebd96882bd1db244c0749d4c2ab5f688b02e0df6f1",
+    "generated/location_analytics_v1alpha1_pb2.py": "df77a3dc481b2fc6363e3c7fa7f20d9839be0c89664afbb8e4dcb2c8cbcb4c9e",
+    "proto/location_v1alpha1.proto": "b4bb49a433dd5b18468a1d8d81e04a2412ec29cc31c3f1236d27741273913037",
+    "generated/location_v1alpha1_pb2.py": "47aba9eb3df82b76a48fa2b6aeeacb3b791ed7302f5f98d68c4438f543f49501",
+    "proto/geofence_v1alpha1.proto": "9ccfe47c8dbd0eb1746bc344ec01bacb534ee0f8fdae8ea541807d97f794a1b6",
+    "generated/geofence_v1alpha1_pb2.py": "527a4a6d8a99375be8476ea0df22311bc08a9cfab722a55938e8b7d9ce991ec8",
+    "proto/audit_trail_v1alpha1.proto": "e6315951b7c76586575f2ce141372d479a23133a4f2f1a1c8920f464a0e4d7af",
+    "generated/audit_trail_v1alpha1_pb2.py": "53d2ca879ea065b316121e69cb275bdefe980d0c6fa33a1faf7ccec440faff04",
+    "proto/alerts.proto": "04d55ec3b4ddfe26e4ac41c4ee8be447a3a2b31f9def927948b09f060153e7f7",
+    "generated/alerts_pb2.py": "4917b7e5b2c0e187c7b1c7f2bbe314a4cc7919428ebf6b88c5c83c9cbab78be9",
+    "proto/clients.proto": "1fff0c2488b52b56f9b631a8d384bc4dd7f913db1bf38f6f3df6a0f8c342c8ec",
+    "generated/clients_pb2.py": "36fd99ec8ba53bdff768e0814d66d42171f41383369c6fdeea2e91d81621a87f",
+    "proto/switch.proto": "ec7602d17cb5e68ba796491df8c45a40f81740a5168cfa84c830465354fff6b6",
+    "generated/switch_pb2.py": "9b8f3c40f46c33ddc506d0e09505fac5b11b9acf1589b0281fb713c725503983",
+    "proto/ap_v1alpha1.proto": "dbdc44b269a2e284a565140c70882ecb2af2ef6ecae945cd0e22d924b76c92a2",
+    "generated/ap_v1alpha1_pb2.py": "9f07959f0c2624df17f72737088a0464d809d19c0558aef5a4e362d927ec9d15"
+  }
+}

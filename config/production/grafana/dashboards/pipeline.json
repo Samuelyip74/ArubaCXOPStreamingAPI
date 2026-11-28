@@ -1,0 +1,757 @@
+{
+  "uid": "cxop-pipeline",
+  "title": "CX-OP ingestion and storage",
+  "schemaVersion": 39,
+  "timezone": "utc",
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "id": 1,
+      "title": "Capture roles",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_active"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 2,
+      "title": "Subscription connected",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_connected"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 3,
+      "title": "Reconnects per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "rate(cxop_reconnects_total[5m])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 4,
+      "title": "Seconds since last message",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_last_message_age_seconds"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 5,
+      "title": "Received stream bytes per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "sum by (topic) (rate(cxop_stream_bytes_total[5m]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 6,
+      "title": "Messages per second by outcome",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "sum by (topic,outcome) (rate(cxop_messages_total[5m]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 7,
+      "title": "Samples produced per day",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "sum by (metric) (increase(cxop_samples_total[1d]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 8,
+      "title": "Dropped or delayed samples per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "rate({__name__=~\"cxop_(dropped|delayed)_samples_total\"}[5m]) keep_metric_names"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 9,
+      "title": "Samples pending by destination",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_pending_samples"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 10,
+      "title": "Oldest pending delivery",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_oldest_seconds"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 11,
+      "title": "Outbox size and free space",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "{__name__=~\"cxop_outbox_(free_)?bytes\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 12,
+      "title": "Write requests, failures and retries per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "rate({__name__=~\"cxop_write_(requests|failures|retries)_total\"}[5m]) keep_metric_names"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 13,
+      "title": "Write latency p95",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,target,instance) (rate(cxop_write_seconds_bucket[5m])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 14,
+      "title": "Storage and collector reachability",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "up"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 15,
+      "title": "Stored data and index bytes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "sum by(instance) (vm_data_size_bytes)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 16,
+      "title": "Storage filesystem free space",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "vm_free_disk_space_bytes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 17,
+      "title": "Series active this hour (all jobs)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "vm_cache_entries{type=\"storage/hour_metric_ids\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 18,
+      "title": "365-day retention configured",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "flag{name=\"retentionPeriod\",value=\"365d\"}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 19,
+      "title": "Time since successful external backup",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "time() - cxop_backup_success_timestamp_seconds"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 20,
+      "title": "Telemetry series with samples in the last hour",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "count(present_over_time({__name__=~\"ap_.+\"}[1h]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 21,
+      "title": "Outbox utilization",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "cxop_outbox_utilization_ratio"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 22,
+      "title": "Invalid observations per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "rate(cxop_invalid_samples_total[5m])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 70,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 23,
+      "title": "Retried samples per second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "rate(cxop_retried_samples_total[5m])"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 24,
+      "title": "Storage filesystem used",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "cxop-vm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "cxop-vm"
+          },
+          "refId": "A",
+          "expr": "vm_total_disk_space_bytes - vm_free_disk_space_bytes"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 77,
+        "w": 12,
+        "h": 7
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "cxop",
+    "inventory_url": "https://cxop.example.invalid/network-monitoring/v1/aps",
+    "private_ca": true,
+    "stream_base_url": "wss://cxop.example.invalid",
+    "rest_metrics": [
+      "aps",
+      "radios",
+      "clients",
+      "throughput",
+      "ethernet"
+    ],
+    "rest_poll_seconds": 300
+  },
+  {
+    "id": "central-a",
+    "inventory_url": "https://in1.api.central.arubanetworks.com/network-monitoring/v1/aps",
+    "token_endpoint": "https://sso.common.cloud.hpe.com/as/token.oauth2",
+    "stream_base_url": "wss://in1.api.central.arubanetworks.com",
+    "client_id_file": "client-id",
+    "client_secret_file": "client-secret",
+    "rest_metrics": [
+      "aps",
+      "radios",
+      "clients",
+      "throughput",
+      "ethernet"
+    ],
+    "rest_poll_seconds": 300
+  },
+  {
+    "id": "central-b",
+    "inventory_url": "https://in1.api.central.arubanetworks.com/network-monitoring/v1/aps",
+    "token_endpoint": "https://sso.common.cloud.hpe.com/as/token.oauth2",
+    "stream_base_url": "wss://in1.api.central.arubanetworks.com",
+    "client_id_file": "client-id",
+    "client_secret_file": "client-secret",
+    "rest_metrics": [
+      "aps",
+      "radios",
+      "clients",
+      "throughput",
+      "ethernet"
+    ],
+    "rest_poll_seconds": 300
+  }
+]
