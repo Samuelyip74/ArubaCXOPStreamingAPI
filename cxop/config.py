@@ -97,11 +97,12 @@ def ap_identity(directory: Path, cfg: dict) -> dict[str, str] | DiscoveredAPs:
 
 def targets() -> dict[str, str]:
     result = {}
-    for name in ("vm1", "vm2"):
+    names = ("vm1",) if os.getenv("CXOP_STANDALONE") == "true" else ("vm1", "vm2")
+    for name in names:
         host = os.environ[f"{name.upper()}_HOST"]
         if not host or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789.-" for c in host):
             raise ValueError("target DNS name")
         result[name] = secure_url(f"https://{host}:8443/api/v1/import/prometheus", "https")
-    if len(set(result.values())) != 2:
+    if len(set(result.values())) != len(names):
         raise ValueError("distinct destinations required")
     return result

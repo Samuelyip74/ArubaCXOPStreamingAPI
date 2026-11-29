@@ -41,3 +41,14 @@ pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;f
   .shell {display:block} nav {display:flex;overflow-x:auto;gap:4px;border-bottom:1px solid var(--line)}
   nav a {white-space:nowrap} main {padding:16px} section {padding:16px} h1 {font-size:26px}
 }
+
+.commission {display:grid;grid-template-columns:minmax(180px,1fr) 3fr;gap:32px}
+.commission aside {border-right:1px solid var(--line);padding-right:18px}
+.commission ol {list-style:none;padding:0}
+.commission li {display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--muted)}
+.commission li b {border:1px solid var(--line);border-radius:50%;padding:3px 9px}
+.commission li[aria-current] {color:var(--navy);font-weight:700}
+.commission li[aria-current] b {background:var(--blue);color:white}
+.commission progress {width:100%;height:5px;accent-color:var(--blue);margin-bottom:18px}
+.commission dt {font-weight:650;margin-top:10px}.commission dd {margin:2px 0}
+@media(max-width:720px){.commission{grid-template-columns:1fr;gap:12px}.commission aside{border:0}.commission ol{display:flex;gap:8px;flex-wrap:wrap}}

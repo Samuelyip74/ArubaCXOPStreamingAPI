@@ -9,7 +9,19 @@ media=$(mktemp -d)
 trap 'rm -rf -- "$pkg" "$media"' EXIT
 app="$pkg/opt/cxop/portal"
 mkdir -p "$app/docs" "$pkg/DEBIAN"
-install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,operations.py,workspaces.py,probe.py,index.html,theme.css,release.json} portal.js "$app/"
+install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,cluster.py,operations.py,backup_settings.py,workspaces.py,probe.py,index.html,theme.css,release.json} portal.js "$app/"
+install -m 644 "$repo/deploy/backup.py" "$app/"
+units="$pkg/usr/lib/systemd/system"
+mkdir -p "$units" "$pkg/etc/systemd/system/cxop-backup.service.d"
+install -m 644 "$repo"/deploy/cxop-backup.{timer,service} "$units/"
+cat > "$pkg/etc/systemd/system/cxop-backup.service.d/appliance.conf" <<'EOF'
+[Service]
+EnvironmentFile=
+EnvironmentFile=-/opt/cxop/.env
+ExecStart=
+ExecStart=/usr/bin/python3 /opt/cxop/portal/backup_settings.py
+UMask=0077
+EOF
 mkdir -p "$app/cxop"
 install -m 644 "$repo"/cxop/{__init__.py,endpoints.py,workspace.py} "$app/cxop/"
 image=$(docker build -q -f "$repo/admin-guide/Dockerfile" --target local-guide --build-arg GUIDE_BASE_URL=/administrator/ "$repo")
@@ -20,6 +32,14 @@ install -m 644 "$repo"/{Deploy,Runtime,Backup}.md "$app/docs/"
 notes=("$repo"/release-note/*-"$version"-build-"$number".md)
 test "${#notes[@]}" -eq 1
 install -m 644 "${notes[0]}" "$app/docs/Release.md"
+# Carry the production template for new HA nodes and for optical upgrades of blank build 08 guests.
+mkdir -p "$app/production"
+git -C "$repo" -c safe.directory="$repo" ls-files -z -- compose.yaml Dockerfile .dockerignore .env.example pyproject.toml cxop tools config/production deploy/ha deploy/RUNBOOK.md admin-guide README.md Deploy.md Runtime.md Backup.md | tar -C "$repo" --null -T - -cf - | tar -C "$app/production" -xf -
+mkdir -p "$app/production/release-note" "$app/production/changelog"
+install -m 644 "$repo"/release-note/*.md "$app/production/release-note/"
+install -m 644 "$repo"/changelog/change-log-* "$app/production/changelog/"
+# Windows worktrees mounted through WSL can report every source file as 0777.
+chmod -R go-w "$app/production"
 cat > "$pkg/DEBIAN/control" <<EOF
 Package: cxop-appliance-portal
 Version: $version-$build
@@ -32,6 +52,7 @@ cat > "$pkg/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -eu
 if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
     systemctl --no-block restart cxop-portal.service
 fi
 EOF

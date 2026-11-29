@@ -1,5 +1,7 @@
 import React, {useEffect, useState} from "react";
 
+import {BackupPolicy} from "./backup";
+
 export const pages = [
   ["workspace", "Workspace Configuration"], ["system", "System Settings"],
   ["monitor", "Service Monitoring"], ["logs", "Logs"], ["backup", "Backup and Restore"],
@@ -34,14 +36,14 @@ export function Diagnostics({page, services, apply}) {
     return () => {controller.abort(); clearTimeout(timer);};
   }, [monitoring, source, refresh]);
   return <section><h2>{monitoring ? "Local services" : "Recent log entries"}</h2>
-    {monitoring ? <p>Service state refreshes every 15 seconds.</p> :
+    {monitoring ? <p>Service state refreshes every 15 seconds. Reload configuration recreates the container with its saved Compose settings.</p> :
       <label>Log source<select value={source} onChange={e=>setSource(e.target.value)}>
-      {["system","kernel","network","docker","containerd","portal","update",...services].map(name=><option key={name}>{name}</option>)}</select></label>}
+      {["system","kernel","network","docker","containerd","portal","update","backup-job","backup-timer",...services].map(name=><option key={name}>{name}</option>)}</select></label>}
     <button onClick={()=>setRefresh(n=>n+1)}>Refresh</button>
     {error && <p role="alert">{error}</p>}
     {content === null && !error && <p>Loading…</p>}
     {monitoring && Array.isArray(content) && <table><thead><tr><th>Service</th><th>State</th><th>Details</th><th>Actions</th></tr></thead>
-      <tbody>{content.map(row=><tr key={row.service}><td>{row.service}</td><td>{row.state}</td><td>{row.detail}</td><td>{row.actions?.map(op=><button key={op} onClick={async()=>{if(window.confirm(op+" "+row.service+" on this node?")) {await apply("service-action",{service:row.service,operation:op});setRefresh(n=>n+1);}}}>{op}</button>)}</td></tr>)}</tbody></table>}
+      <tbody>{content.map(row=><tr key={row.container || row.service}><td>{row.container || row.service}</td><td>{row.state}</td><td>{row.detail}</td><td>{row.actions?.map(op=><button key={op} onClick={async()=>{if(window.confirm(op+" "+row.service+" on this node?")) {await apply("service-action",{service:row.service,operation:op});setRefresh(n=>n+1);}}}>{op}</button>)}</td></tr>)}</tbody></table>}
     {!monitoring && content && <pre>{content.text || "No entries for this service."}</pre>}
   </section>;
 }
@@ -60,11 +62,11 @@ export function Backups({cfg, apply, report}) {
       setBackup(data);
     } catch(e) {report(e.message);}
   }
-  return <><section><h2>Configuration backup</h2><p>Download this node’s replication addresses, metrics retention and workspace definitions. Credentials, management connectivity and telemetry are maintained separately.</p>
-    {cfg.role ? <a className="action" href="/api/backup" download>Download configuration</a> : <p>Commission the node in System Settings to enable backups.</p>}
-    </section>{cfg.role && <section><h2>Restore configuration</h2>
+  return <><BackupPolicy apply={apply} commissioned={!!cfg.role}/><section><h2>Configuration backup</h2><p>Download this node’s replication addresses, metrics retention and workspace definitions. Credentials, management connectivity and telemetry are maintained separately.</p>
+    {cfg.role && cfg.role !== "cluster" ? <a className="action" href="/api/backup" download>Download configuration</a> : <p>Commission the node in System Settings to enable backups.</p>}
+    </section>{cfg.role && cfg.role !== "cluster" && <section><h2>Restore configuration</h2>
     <label>Backup file<input type="file" accept=".json" onChange={choose}/></label>
-    {backup && <><p>Apply {backup.node.address} with peer {backup.node.peer} and {backup.node.days} days of retention on {cfg.role.toUpperCase()}. Workspace services may restart.</p>
+    {backup && <><p>Apply {backup.node.peer && `replication addresses ${backup.node.address} and ${backup.node.peer}, with`} {backup.node.days} days of retention on {cfg.role.toUpperCase()}. Workspace services may restart.</p>
     <button onClick={async()=>{if (await apply("restore",{backup})) setBackup(null);}}>Restore these settings</button></>}</section>}</>;
 }
 

@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
+import cluster
+import backup_settings
 import operations
 import workspaces
 
@@ -65,17 +67,34 @@ def authorized(header):
     return user == "admin" and hmac.compare_digest(actual.hex(), digest)
 
 
-def password_file(password):
+def validate_portal_password(value):
+    if not isinstance(value, str) or not 4 <= len(value) <= 96:
+        raise ValueError("Enter a portal administrator password of 4 to 96 characters.")
+
+
+def password_file(password, filename="login"):
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1)
-    save(STATE / "login", salt.hex() + " " + digest.hex())
+    save(STATE / filename, salt.hex() + " " + digest.hex())
 
 
 def compose(*args):
     run("docker", "compose", "-p", "cxop-laptop", "-f", str(STACK), *args)
 
 
+def grafana_port(value):
+    if type(value) != int or not 1 <= value <= 65535 or value in {22, 8443, 8444, 8428, 9443}:
+        raise ValueError("Choose a Grafana TCP port from 1 to 65535 that is available on this node.")
+    return value
+
+
 def validate_node(cfg):
+    cfg = cfg.copy()
+    grafana_port(cfg.pop("grafana_port", 3000))
+    if cfg.get("role") == "standalone":
+        if set(cfg) != {"role", "days"} or type(cfg["days"]) is not int or not 1 <= cfg["days"] <= 3650:
+            raise ValueError("Standalone requires retention of 1 to 3650 days.")
+        return None, None
     if set(cfg) != {"role", "address", "peer", "days"} or type(cfg["days"]) is not int:
         raise ValueError("Invalid node configuration.")
     role = cfg["role"]
@@ -93,7 +112,7 @@ def configure(cfg, network_settings=True):
     password = (STATE / "grafana-password").read_text()
     save(APP / ".env", f"GRAFANA_ADMIN_PASSWORD={password}\nDEMO_VM_RETENTION_PERIOD={cfg['days']}d\n"
          f"EMULATOR_WORKSPACES_FILE={MANIFEST}\n")
-    if network_settings:
+    if network_settings and peer:
         path = Path("/etc/netplan/92-cxop-peer.yaml")
         save(path, yaml.safe_dump({"network": {"version": 2, "ethernets": {
             "enp0s8": {"addresses": [str(local)], "optional": True}}}}))
@@ -112,17 +131,28 @@ def configure(cfg, network_settings=True):
         gateway = services["gateway"]
         gateway["depends_on"].pop("storage2")
         conf = (APP / "config/emulator/gateway/haproxy.cfg").read_text()
-        save(APP / "appliance-gateway.cfg", conf.replace("storage2:8428", f"{peer.ip}:8428"))
+        if peer:
+            conf = conf.replace("storage2:8428", f"{peer.ip}:8428")
+        else:
+            conf = conf.partition("\nbackend second\n")[0] + "\n"
+            conf = conf.replace("    use_backend second if { hdr(host) -i vm2:8443 }\n", "")
+            gateway["networks"]["default"]["aliases"] = ["vm1"]
+            spec["volumes"].pop("replica2")
+        save(APP / "appliance-gateway.cfg", conf)
         gateway["volumes"][0] = "./appliance-gateway.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"
         os.chmod(APP / "appliance-gateway.cfg", 0o644)
         grafana = services["grafana"]
-        grafana["ports"] = ["3000:3000"]
+        grafana["ports"] = [f"{cfg.get('grafana_port', 3000)}:3000"]
         grafana["environment"].update(GF_AUTH_ANONYMOUS_ENABLED="false", GF_SERVER_PROTOCOL="https",
                                       GF_SERVER_CERT_FILE="/tls/server.crt", GF_SERVER_CERT_KEY="/tls/server.key")
         grafana["volumes"] += [f"{CERT}:/tls/server.crt:ro", f"{STATE}/grafana.key:/tls/server.key:ro"]
         if MANIFEST.exists():
             workspaces.render(spec, APP, STATE, json.loads(MANIFEST.read_text()), json.loads(TEMPLATE.read_text())[0])
     for name, service in spec["services"].items():
+        if role == "standalone" and (name == "collector" or name.startswith("collector-")):
+            service["environment"].pop("VM2_HOST", None)
+            service["environment"]["CXOP_STANDALONE"] = "true"
+            service["volumes"].append(f"{APP}/portal/production/cxop:/app/cxop:ro")
         if name != "init":
             service["restart"] = "unless-stopped"
     save(STACK, yaml.safe_dump(spec))
@@ -143,9 +173,7 @@ def restore_network():
         PENDING.unlink()
 
 
-def network(data):
-    if PENDING.exists():
-        raise ValueError("Confirm the pending address change or wait for rollback.")
+def network_settings(data):
     setting = {"dhcp4": True}
     if data.get("address"):
         addr = ipaddress.IPv4Interface(data["address"])
@@ -155,6 +183,13 @@ def network(data):
         dns = [str(ipaddress.IPv4Address(x.strip())) for x in data["dns"].split(",")]
         setting = {"dhcp4": False, "addresses": [str(addr)], "routes": [{"to": "default", "via": str(gateway)}],
                    "nameservers": {"addresses": dns}}
+    return setting
+
+
+def network(data):
+    if PENDING.exists():
+        raise ValueError("Confirm the pending address change or wait for rollback.")
+    setting = network_settings(data)
     save(PENDING, NET.read_text() if NET.exists() else "")
     save(NET, yaml.safe_dump({"network": {"version": 2, "ethernets": {"uplink": setting}}}))
     def revert():
@@ -229,6 +264,8 @@ def backup():
     cfg = state()
     if not cfg:
         raise ValueError("Commission this node before creating a backup.")
+    if cfg["role"] == "cluster":
+        raise ValueError("Use the cluster backup procedure in the Administrator Guide.")
     return {"format": "cxop-settings-v1", "node": cfg,
             "workspace": json.loads(MANIFEST.read_text()) if MANIFEST.exists() else None}
 
@@ -243,7 +280,7 @@ def restore(payload):
         raise ValueError("The backup belongs to a different node role.")
     manifest = payload["workspace"]
     if manifest is not None:
-        if cfg["role"] != "vm1":
+        if cfg["role"] not in ("vm1", "standalone"):
             raise ValueError("A replica cannot import a workspace.")
         validate_manifest(manifest)
         for source in manifest:
@@ -285,22 +322,58 @@ def apply_backup(snapshot):
 
 def action(path, data):
     cfg = state()
+    management = data.get("management") if path in ("/api/setup", "/api/ha") and not cfg else None
+    if management is not None:
+        network_settings(management)
+        if PENDING.exists():
+            raise ValueError("Confirm the pending address change before commissioning.")
+    if path == "/api/backup-settings":
+        if not cfg:
+            raise ValueError("Commission this node before scheduling backups.")
+        return backup_settings.update(STATE, data)
+    first_setup = not cfg and (path == "/api/setup" or (path == "/api/ha" and data.get("step") == "prepare"))
+    if first_setup:
+        validate_portal_password(data.get("portal_password"))
+    if path == "/api/ha":
+        if cfg and cfg["role"] != "cluster":
+            raise ValueError("Deployment mode is fixed after commissioning.")
+        if data.get("step") == "prepare" and (not cfg or "grafana" in data):
+            cluster.profile(data)
+            grafana_port(data.get("grafana_port", 3000))
+            validate_password(data["grafana"])
+            save(STATE / "grafana-password", data["grafana"])
+        pending_login = STATE / "firstboot-login"
+        if first_setup:
+            password_file(data["portal_password"], pending_login.name)
+        cluster.commission(data, STATE, APP, save)
+        rotated = data.get("step") == "prepare" and pending_login.exists()
+        if rotated:
+            pending_login.replace(STATE / "login")
+        if management is not None and (management.get("address") or NET.exists()):
+            network(management)
+        return {"portal_password_changed": rotated}
     if path == "/api/setup":
         if cfg and cfg["role"] != data["role"]:
             raise ValueError("Node identity is fixed after commissioning.")
         if not cfg:
             validate_password(data["grafana"])
-        new = {k: data[k] for k in ("role", "address", "peer", "days")}
+        fields = ("role", "days") if data["role"] == "standalone" else ("role", "address", "peer", "days")
+        new = {k: data[k] for k in fields}
         if type(new["days"]) != int:
             raise ValueError("Retention must be a whole number of days.")
+        new["grafana_port"] = grafana_port(data.get("grafana_port", cfg.get("grafana_port", 3000)))
         validate_node(new)
         if not cfg:
             save(STATE / "grafana-password", data["grafana"])
         configure(new)
-    elif path in ("/api/import", "/api/test-workspace") and cfg.get("role") == "vm1":
+        if first_setup:
+            password_file(data["portal_password"])
+        if management is not None and (management.get("address") or NET.exists()):
+            network(management)
+    elif path in ("/api/import", "/api/test-workspace") and cfg.get("role") in ("vm1", "standalone"):
         manage_workspace(data, path == "/api/test-workspace")
     elif path == "/api/service-action":
-        operations.control(STACK, data["service"], data["operation"])
+        operations.control(STACK, data["service"], data["operation"], cfg.get("role") == "cluster")
     elif path == "/api/restore":
         restore(data["backup"])
     elif path == "/api/check-update":
@@ -311,8 +384,7 @@ def action(path, data):
             raise ValueError("Check the release before installing.")
         return operations.media(STATE, digest)
     elif path == "/api/password":
-        if not 4 <= len(data["password"]) <= 96:
-            raise ValueError("Use a password of 4–96 characters.")
+        validate_portal_password(data.get("password"))
         password_file(data["password"])
     elif path == "/api/network":
         network(data)
@@ -356,10 +428,17 @@ class Handler(BaseHTTPRequestHandler):
     def read_page(self):
         route = urlsplit(self.path)
         query = parse_qs(route.query)
+        if route.path == "/api/cluster-status" and state().get("role") == "cluster":
+            if not cluster.shutil.which("pcs"):
+                return self.reply({"text": "Cluster tools are pending installation."})
+            status = subprocess.run(["pcs", "status", "--full"], capture_output=True, text=True, timeout=20)
+            return self.reply({"text": status.stdout.strip() or "Cluster is offline or awaiting initialization."})
+        if route.path == "/api/backup-settings":
+            return self.reply(backup_settings.public(backup_settings.read(STATE)))
         if route.path == "/api/services":
-            return self.reply(operations.services(STACK))
+            return self.reply(operations.services(STACK, state().get("role") == "cluster"))
         if route.path == "/api/logs":
-            return self.reply({"text": operations.logs(STACK, query.get("source", ["portal"])[0])})
+            return self.reply({"text": operations.logs(STACK, query.get("source", ["portal"])[0], state().get("role") == "cluster")})
         if route.path == "/api/backup":
             with LOCK:
                 return self.reply(backup(), download="cxop-settings.json")
@@ -377,7 +456,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/state":
             return self.reply(dict(settings=state(), imported=MANIFEST.exists(), pending=PENDING.exists(),
                                    workspaces=json.loads(MANIFEST.read_text()) if MANIFEST.exists() else [],
-                                   template=json.loads(TEMPLATE.read_text())[0], release=operations.RELEASE, services=operations.service_names(STACK)))
+                                   template=json.loads(TEMPLATE.read_text())[0], release=operations.RELEASE, services=operations.service_names(STACK, state().get("role") == "cluster")))
         pages = {"/": ("index.html", "text/html"), "/portal.js": ("portal.js", "application/javascript"),
                  "/theme.css": ("theme.css", "text/css")}
         if self.path not in pages:

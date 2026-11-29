@@ -17,64 +17,94 @@ def output(*args):
     return subprocess.check_output(args, stdin=subprocess.DEVNULL, timeout=30, text=True, errors="replace")
 
 
-def service_names(stack):
+def compose_command(stack, cluster=False):
+    if cluster:
+        return ["docker", "compose", "-f", str(stack.parent / "compose.yaml"), "-f",
+                str(stack.parent / ".workspace-build/compose.json"), "--profile", "ha-active"]
+    return ["docker", "compose", "-p", "cxop-laptop", "-f", str(stack)]
+
+
+def service_names(stack, cluster=False):
     import yaml
+    if cluster:
+        if not (stack.parent / ".workspace-build/compose.json").exists():
+            return []
+        return output(*compose_command(stack, True), "config", "--services").splitlines()
     return list(yaml.safe_load(stack.read_text())["services"]) if stack.exists() else []
 
 
 UNITS = {"portal": "cxop-portal.service", "docker": "docker.service", "containerd": "containerd.service",
-         "network": "systemd-networkd.service", "update": "cxop-portal-update.service"}
+         "network": "systemd-networkd.service", "update": "cxop-portal-update.service",
+         "backup-job": "cxop-backup.service", "backup-timer": "cxop-backup.timer"}
 
 
-def control(stack, service, operation):
-    if service == "docker" and operation == "reload":
+def cluster_owned(service, cluster):
+    return cluster and (service == "grafana" or service == "collector" or service.startswith("collector-"))
+
+
+def control(stack, service, operation, cluster=False):
+    if service == "backup-job" and operation == "run now":
+        output("systemctl", "--no-block", "start", UNITS[service])
+    elif service == "docker" and operation == "reload":
         output("systemctl", "reload", UNITS[service])
-    elif service in ("docker", "portal") and operation == "restart":
+    elif service in ("docker", "portal") and operation == "restart" and not (cluster and service == "docker"):
         units = [UNITS[service]] if service == "portal" else [UNITS["docker"], UNITS["portal"]]
         output("systemd-run", "--on-active=2s", "--collect", "/usr/bin/systemctl", "restart", *units)
-    elif operation == "restart" and service in service_names(stack) and service != "init":
-        output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack), "restart", service)
+    elif service in service_names(stack, cluster) and service not in ("init", "backup"):
+        if cluster_owned(service, cluster):
+            if operation != "restart HA group":
+                raise ValueError("Pacemaker owns this service.")
+            output("pcs", "resource", "restart", "cxop-app")
+        elif operation == "restart":
+            output(*compose_command(stack, cluster), "restart", service)
+        elif operation == "reload configuration":
+            subprocess.run([*compose_command(stack, cluster), "up", "-d", "--no-build", "--no-deps",
+                            "--force-recreate", service], check=True, timeout=180)
+        else:
+            raise ValueError("Unavailable service action.")
     else:
         raise ValueError("Unavailable service action.")
 
 
-def services(stack):
-    names = service_names(stack)
+def services(stack, cluster=False):
     rows = []
     try:
+        names = service_names(stack, cluster)
         if names:
-            lines = output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack),
-                           "ps", "--all", "--format", "json").strip()
+            lines = output(*compose_command(stack, cluster), "ps", "--all", "--format", "json").strip()
             rows = json.loads(lines) if lines.startswith("[") else [json.loads(line) for line in lines.splitlines()]
     except subprocess.SubprocessError:
-        rows = []
+        names = [] if cluster else service_names(stack)
         unavailable = True
     else:
         unavailable = False
-    by_service = {row["Service"]: row for row in rows}
     states = []
-    for name in names:
-        row = by_service.get(name, {})
-        states.append({"service": name, "state": row.get("State", "unknown" if unavailable else "not created"),
-                       "actions": ["restart"] if name != "init" and row else [],
-                       "detail": row.get("Health") or row.get("Status") or "Awaiting workspace import"})
+    for name in dict.fromkeys([*names, *(r["Service"] for r in rows)]):
+        instances = [r for r in rows if r["Service"] == name] or [{}]
+        for row in instances:
+            actions = []
+            if name in names and name not in ("init", "backup") and row:
+                actions = ["restart HA group"] if cluster_owned(name, cluster) else ["reload configuration", "restart"]
+            states.append({"service": name, "container": row.get("Name", ""),
+                           "state": row.get("State", "unknown" if unavailable else "not created"),
+                           "actions": actions, "detail": row.get("Health") or row.get("Status") or "Awaiting startup"})
     for name, unit in UNITS.items():
         status = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=10)
-        actions = {"docker": ["reload", "restart"], "portal": ["restart"]}.get(name, [])
+        actions = {"docker": ["reload"] if cluster else ["reload", "restart"], "portal": ["restart"],
+                   "backup-job": ["run now"] if (stack.parent / ".env").exists() else []}.get(name, [])
         states.append({"service": name, "state": status.stdout.strip() or "unknown", "detail": unit, "actions": actions})
     return states
 
 
-def logs(stack, source):
+def logs(stack, source, cluster=False):
     journal = ["journalctl", "--no-pager", "-o", "short-iso", "-n", "100"]
     if source in UNITS:
         return output(*journal, "-u", UNITS[source])[-64000:]
     if source in ("system", "kernel"):
         return output(*journal, *(["-k"] if source == "kernel" else []))[-64000:]
-    if source not in service_names(stack):
+    if source not in service_names(stack, cluster):
         raise ValueError("Select a service configured on this node.")
-    return output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack),
-                  "logs", "--no-color", "--tail", "100", source)[-64000:]
+    return output(*compose_command(stack, cluster), "logs", "--no-color", "--tail", "100", source)[-64000:]
 
 
 def media(state, expected=None):

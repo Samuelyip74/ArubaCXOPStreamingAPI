@@ -28,7 +28,7 @@ chmod 755 "$root/usr/sbin/policy-rc.d"
 sed -i 's|http://|https://|g' "$root/etc/apt/sources.list.d/ubuntu.sources"
 chroot "$root" apt-get update -qq
 rm -f "$root/etc/default/grub.d/40-force-partuuid.cfg"
-chroot "$root" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 openssl ca-certificates initramfs-tools
+chroot "$root" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends docker.io docker-compose-v2 python3-boto3 openssl ca-certificates initramfs-tools
 kernel=$(basename "$root"/lib/modules/*)
 echo ahci >> "$root/etc/initramfs-tools/modules"
 chroot "$root" update-initramfs -u -k "$kernel"
@@ -43,10 +43,10 @@ git -c safe.directory="$repo" archive HEAD compose.emulator.yaml config/emulator
 cp "$OLDPWD/portal.deb" "$root/run/portal.deb"
 chroot "$root" dpkg --install /run/portal.deb
 docker build -t cxop-emulator-python:local -f Dockerfile .
-for image in haproxy:3.2-alpine victoriametrics/victoria-metrics:v1.157.0 grafana/loki:3.5.7 grafana/grafana:13.3.2; do
+for image in haproxy:3.2-alpine victoriametrics/victoria-metrics:v1.157.0 victoriametrics/vmbackup:v1.157.0 grafana/loki:3.5.7 grafana/grafana:13.3.2; do
     docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 done
-docker save cxop-emulator-python:local haproxy:3.2-alpine victoriametrics/victoria-metrics:v1.157.0 grafana/loki:3.5.7 grafana/grafana:13.3.2 > "$app/images.tar"
+docker save cxop-emulator-python:local haproxy:3.2-alpine victoriametrics/victoria-metrics:v1.157.0 victoriametrics/vmbackup:v1.157.0 grafana/loki:3.5.7 grafana/grafana:13.3.2 > "$app/images.tar"
 chroot "$root" bash -s < deploy/virtualbox/preload.sh
 rm "$app/images.tar"
 touch "$root/etc/cloud/cloud-init.disabled"

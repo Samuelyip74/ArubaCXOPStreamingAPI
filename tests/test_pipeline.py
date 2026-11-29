@@ -134,6 +134,23 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class QueueTests(unittest.TestCase):
+    def test_standalone_releases_frames_after_one_ack(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                os.environ, {"VM1_HOST": "vm1", "CXOP_STANDALONE": "true"}, clear=True):
+            destinations = tuple(targets())
+            self.assertEqual(destinations, ("vm1",))
+            path = Path(directory) / "local.sqlite"
+            db = Outbox(path, 4 << 20, 0, destinations)
+            db.put(b"metric 1\n", 1)
+            db.close()
+            db = Outbox(path, 4 << 20, 0, destinations)
+            try:
+                last, _, count = db.batch("vm1")
+                db.ack("vm1", last, count)
+                self.assertEqual(db.db.execute("SELECT count(*) FROM frames").fetchone()[0], 0)
+            finally:
+                db.close()
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

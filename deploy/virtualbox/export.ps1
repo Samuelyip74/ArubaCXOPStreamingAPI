@@ -25,7 +25,7 @@ try {
     VBox closemedium disk $disk
 }
 (Get-FileHash $ova -Algorithm SHA256).Hash.ToLower() + '  ' + (Split-Path -Leaf $ova) | Set-Content -Encoding ascii "$ova.sha256"
-foreach ($file in 'Deploy CXOP Pair.cmd','deploy-pair.ps1','discover.ps1') {
+foreach ($file in 'Deploy CXOP Pair.cmd','Deploy CXOP Standalone.cmd','deploy-pair.ps1','discover.ps1') {
     Copy-Item (Join-Path $PSScriptRoot $file) $out
 }
 

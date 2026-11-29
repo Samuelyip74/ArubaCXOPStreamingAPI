@@ -5,7 +5,7 @@ slug: /
 
 Grafana for Aruba Streaming API collects access-point inventory, measurements and events from authorized Aruba workspaces. This manual covers a production pair of Ubuntu servers, from VM provisioning to recovery after a node failure.
 
-**Installed documentation:** [Version 1.0.0 build 08](runbooks/release-note/2026-11-29-1.0.0-build-08.md).
+**Installed documentation:** [Version 1.0.0 build 13 (unreleased)](runbooks/release-note/2026-11-29-1.0.0-build-13.md).
 
 ## System architecture
 

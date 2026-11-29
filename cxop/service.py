@@ -362,7 +362,7 @@ async def main() -> None:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     db = await store.call(Outbox, Path("/data/outbox.sqlite"),
                           int(os.getenv("OUTBOX_BYTES", str(8 << 30))),
-                          int(os.getenv("RESERVE_BYTES", str(1 << 30))))
+                          int(os.getenv("RESERVE_BYTES", str(1 << 30))), tuple(urls))
     m.active.set(int(role == "active"))
     server, thread = start_http_server(9108)
     stop = asyncio.Event()

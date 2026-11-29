@@ -1,4 +1,5 @@
 """Regression checks for portable settings and interrupted appliance restores."""
+import base64
 import copy
 import json
 import sys
@@ -14,11 +15,75 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest("Appliance tests require the guest dependency python3-yaml.")
 
-sys.path.insert(0, str(ROOT / "deploy/virtualbox/guest"))
+sys.path[:0] = [str(ROOT / "deploy/virtualbox/guest"), str(ROOT / "deploy")]
 try:
     import server as portal
 finally:
-    sys.path.pop(0)
+    del sys.path[:2]
+
+
+original_configure = portal.configure
+
+
+class CommissioningAndBackupTests(unittest.TestCase):
+    def test_first_boot_portal_password(self):
+        def credentials(password):
+            return "Basic " + base64.b64encode(("admin:" + password).encode()).decode()
+
+        for role in ("standalone", "vm1", "vm2", "cluster"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                root = Path(directory)
+                stack.enter_context(patch.object(portal, "STATE", root))
+                stack.enter_context(patch.object(portal, "SETTINGS", root / "settings.json"))
+                configure = stack.enter_context(patch.object(portal, "configure"))
+                commission = stack.enter_context(patch.object(portal.cluster, "commission"))
+                stack.enter_context(patch.object(portal.cluster, "profile"))
+                data = dict(role=role, days=7, grafana="GrafanaExample", address="10.77.0.1/24",
+                            peer="10.77.0.2/24", step="prepare")
+                route = "/api/ha" if role == "cluster" else "/api/setup"
+                portal.password_file("admin")
+                with self.assertRaisesRegex(ValueError, "portal administrator password"):
+                    portal.action(route, data)
+                configure.assert_not_called()
+                commission.assert_not_called()
+                data["portal_password"] = "PortalExample"
+                portal.action(route, data)
+                self.assertTrue(portal.authorized(credentials("PortalExample")))
+                self.assertFalse(portal.authorized(credentials("admin")))
+                self.assertFalse(portal.authorized(credentials("GrafanaExample")))
+                self.assertNotIn("PortalExample", (root / "login").read_text())
+
+    def test_legacy_and_custom_ports(self):
+        cfg = {"role": "standalone", "days": 7}
+        for extra in ({}, {"grafana_port": 3456}):
+            self.assertEqual(portal.validate_node(cfg | extra), (None, None))
+        for port in (False, "3000", 0, 65536, 9443):
+            with self.assertRaises(ValueError):
+                portal.validate_node(cfg | {"grafana_port": port})
+
+    def test_credentials_never_return_and_require_reentry_for_new_bucket(self):
+        policies = portal.backup_settings
+        values = policies.DEFAULT | dict(s3=True, auth="keys", bucket="appliance-backups", region="us-east-1",
+                                         access_key="example", secret_key="private")
+        stored = policies.policy(values, {})
+        public = policies.public(stored)
+        self.assertTrue(public["has_credentials"])
+        self.assertFalse({"access_key","secret_key","session_token"} & public.keys())
+        self.assertEqual(policies.policy(public, stored), stored)
+        with self.assertRaises(ValueError):
+            policies.policy(public | {"bucket":"another-bucket"}, stored)
+        local = policies.policy(public | {"s3":False}, stored)
+        self.assertNotIn("secret_key", local)
+
+    def test_failed_schedule_change_restores_policy(self):
+        policies = portal.backup_settings
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            with patch.object(policies.subprocess, "run", side_effect=OSError("timer failed")):
+                with self.assertRaises(OSError):
+                    policies.update(directory, policies.DEFAULT | {"enabled":True})
+            self.assertEqual(policies.read(directory), policies.DEFAULT)
+            self.assertEqual((directory / "backup-policy.json").stat().st_mode & 0o777, 0o600)
 
 
 class RestoreTests(unittest.TestCase):
@@ -126,3 +191,40 @@ class RestoreTests(unittest.TestCase):
             self.assertEqual((directory / "inventory-token").read_text(), "first-token")
             self.assertEqual(list(directory.parent.iterdir()), [directory])
             self.assertFalse((portal.STATE / "workspace-pending.json").exists())
+
+    def test_standalone_has_one_store_and_no_peer_or_cluster_commands(self):
+        cfg = {"role": "standalone", "days": 14}
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            (app / "config/emulator/gateway").mkdir(parents=True)
+            for name in ("compose.emulator.yaml", "config/emulator/gateway/haproxy.cfg"):
+                (app / name).write_bytes((ROOT / name).read_bytes())
+            (portal.STATE / "grafana-password").write_text("example")
+            with patch.object(portal, "APP", app), patch.object(portal, "STACK", app / "stack.yaml"), patch.object(portal, "run") as host:
+                original_configure(cfg)
+                host.assert_not_called()
+                spec = yaml.safe_load(portal.STACK.read_text())
+                self.assertNotIn("storage2", spec["services"])
+                self.assertNotIn("replica2", spec["volumes"])
+                gateway = (app / "appliance-gateway.cfg").read_text()
+                self.assertNotIn("vm2", gateway)
+                self.assertIn("\nbackend first\n    server storage1 storage1:8428\n", gateway)
+                self.assertEqual(spec["services"]["collector"]["environment"]["CXOP_STANDALONE"], "true")
+                self.assertNotIn("VM2_HOST", spec["services"]["collector"]["environment"])
+                self.assertEqual(portal.backup()["node"], cfg)
+                with self.assertRaises(ValueError):
+                    portal.restore(dict(portal.backup(), node=self.node))
+
+    def test_cluster_validation_precedes_side_effects(self):
+        cfg = {"node1":"cxop-a", "node2":"cxop-b", "local":"cxop-a", "dns":"service.example",
+               "vip":"192.168.0.125/24", "timeout":"120s", "data_device":"/dev/disk/by-id/data",
+               "sbd_device":"/dev/disk/by-id/fence"}
+        self.assertEqual(portal.cluster.profile(cfg), cfg)
+        for change in ({"node2":"cxop-a"}, {"sbd_device":cfg["data_device"]}, {"timeout":"0s"},
+                       {"vip":"127.0.0.1/8"}, {"data_device":"/dev/sda"}):
+            with self.assertRaises(ValueError):
+                portal.cluster.profile(dict(cfg, **change))
+        with patch.object(portal.cluster, "command") as cmd:
+            with self.assertRaises(ValueError):
+                portal.action("/api/ha", dict(cfg, step="prepare"))
+            cmd.assert_not_called()

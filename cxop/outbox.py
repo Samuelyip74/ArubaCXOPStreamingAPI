@@ -13,7 +13,7 @@ class Full(Exception):
 
 
 class Outbox:
-    def __init__(self, path: Path, limit: int, reserve: int):
+    def __init__(self, path: Path, limit: int, reserve: int, destinations=DESTINATIONS):
         self.path = path
         self.reserve = reserve
         self.limit = limit
@@ -56,8 +56,11 @@ class Outbox:
                 CREATE TABLE IF NOT EXISTS syslog_queue(id INTEGER PRIMARY KEY, body BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS inventory_poll(id INTEGER PRIMARY KEY, synced INTEGER);
             """)
+            existing = {row[0] for row in self.db.execute("SELECT target FROM cursors")}
+            if existing and existing != set(destinations):
+                raise ValueError("Existing outbox belongs to a different deployment mode")
             self.db.executemany("INSERT OR IGNORE INTO cursors VALUES (?,0,0)",
-                                [(t,) for t in DESTINATIONS])
+                                [(t,) for t in destinations])
 
     def queue_alert(self, body: bytes) -> None:
         if (len(body) > 1 << 20 or shutil.disk_usage(self.path.parent).free < self.reserve + len(body)

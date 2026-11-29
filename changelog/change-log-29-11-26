@@ -41,3 +41,14 @@ Added an unreleased unsigned Ubuntu Minimal VirtualBox laptop image, Windows bri
 Verified the one-vCPU laptop profile on two Wi-Fi-bridged guests. Both wizards completed, the authenticated portal imported the emulator manifest, and the Grafana Schools dashboard displayed live measurements for the 12-AP inventory.
 Version 1.0.0 build 07 adopts the XSenQ administration theme and adds seven portal pages with live service status, per-service logs, portable configuration backup and restore, offline portal update media and bundled operator guides.
 Version 1.0.0 build 08 adds form-based live Aruba and emulator workspace configuration, mixed manifest import, isolated collectors, expanded service logs and restart controls. First-time commissioning moves to System Settings and Documentation opens the bundled Docusaurus Administrator Guide.
+Unreleased build 09 adds standalone and automatic Pacemaker/SBD commissioning to first boot, a single-VM launcher and topology-aware collector delivery. Existing fixed-role pairs remain supported.
+Unreleased build 10 adds the first-boot stepper, Grafana port selection, daily backup and S3 retention and credential settings, workspace Add/Import actions, and container and backup service controls.
+
+Unreleased portal build 11 exposes Add workspace and Import workspace before first boot and retains the draft while navigating within the tab.
+Unreleased portal build 12 restricts first-boot navigation to System Settings and Documentation until node commissioning completes.
+
+- Build 13 adds a required portal administrator password and confirmation to first boot on each node. Sign in again after applying the wizard.
+
+- Recorded build 13 VirtualBox acceptance for bridged deployment, first-boot credentials on both nodes, emulator workspace import and the rendered Grafana Schools dashboard.
+
+- Added the unsigned build 13 VirtualBox OVA, SHA-256 checksum and Windows launchers for fresh standalone and paired deployments.

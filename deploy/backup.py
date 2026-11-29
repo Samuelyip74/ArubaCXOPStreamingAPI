@@ -117,7 +117,15 @@ def local_sets(root):
         day_key(p.name) and not p.is_symlink() and p.is_dir() and (p / OWNED).is_file()))
 
 
-def local_backup(root, today, data, site):
+def production_snapshot(stage, data, site):
+    command("docker", "compose", "run", "--rm", "-T", "--no-deps", "backup",
+            "-dst=fs:///backups/sets/.staging/vm")
+    if not (stage / "vm" / COMPLETE).is_file():
+        raise RuntimeError("vmbackup did not complete")
+    capture_config(stage, data, site)
+
+
+def local_backup(root, today, data, site, snapshot=production_snapshot):
     dest = root / f"{today}.zip"
     if managed_zip(dest):
         return dest
@@ -133,11 +141,9 @@ def local_backup(root, today, data, site):
         shutil.rmtree(stage)
     stage.mkdir()
     (stage / OWNED).touch()
-    command("docker", "compose", "run", "--rm", "-T", "--no-deps", "backup",
-            "-dst=fs:///backups/sets/.staging/vm")
+    snapshot(stage, data, site)
     if not (stage / "vm" / COMPLETE).is_file():
         raise RuntimeError("vmbackup did not complete")
-    capture_config(stage, data, site)
     inventory = {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob("*")
                  if p.is_file() and p != stage / OWNED}
     (stage / MANIFEST).write_text(json.dumps(inventory, sort_keys=True))
@@ -168,8 +174,11 @@ class S3:
     def dates(self):
         output = subprocess.check_output(["aws", "s3api", "list-objects-v2", "--bucket", self.bucket,
                                           "--prefix", self.prefix, "--query", "Contents[].Key", "--output", "json"])
+        return self.completed_dates(json.loads(output) or [])
+
+    def completed_dates(self, keys):
         dates = []
-        for key in json.loads(output) or []:
+        for key in keys:
             parts = key.removeprefix(self.prefix).split("/")
             if len(parts) == 3 and parts[2] == MANIFEST and all(day_key(s) for s in parts[:2]):
                 dates.append(tuple(parts[:2]))
@@ -232,7 +241,7 @@ def positive(name, default):
     return value
 
 
-def main():
+def main(snapshot=production_snapshot, store_factory=None):
     import fcntl
     os.umask(0o077)
     data = Path(os.environ["DATA"]).resolve()
@@ -249,7 +258,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         sets = root / "sets"
         sets.mkdir(exist_ok=True)
-        local_backup(sets, today, data, site)
+        local_backup(sets, today, data, site, snapshot)
         for directory, marker in [(sets, MANIFEST), (root, COMPLETE)]:
             for path in local_sets(directory):
                 if path.stem >= str(cutoff):
@@ -262,7 +271,7 @@ def main():
             creds = site / "backup-credentials"
             if creds.is_file():
                 os.environ.setdefault("AWS_SHARED_CREDENTIALS_FILE", str(creds))
-            store = S3(uri, os.environ.get("BACKUP_NODE") or socket.gethostname())
+            store = (store_factory or S3)(uri, os.environ.get("BACKUP_NODE") or socket.gethostname())
             dates = store.dates()
             interval = positive("BACKUP_S3_FULL_INTERVAL_DAYS", 7)
             remote_cutoff = today - timedelta(days=positive("BACKUP_S3_RETENTION_DAYS", 30) - 1)

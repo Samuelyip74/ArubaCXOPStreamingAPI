@@ -1,6 +1,6 @@
 # Grafana for Aruba Streaming API runtime operations
 
-Release baseline: [Version 1.0.0 build 08](release-note/2026-11-29-1.0.0-build-08.md).
+Release baseline: [Version 1.0.0 build 10 (unreleased)](release-note/2026-11-29-1.0.0-build-10.md).
 
 Use these procedures on a commissioned production pair. Run commands from `/opt/cxop` in Bash with permission to administer Docker and the installed files. Examples assume `SITE=./site`, `DATA=./data` and the Linux Compose file list `compose.yaml:.workspace-build/compose.json`. Substitute the installed paths when they differ.
 
@@ -82,6 +82,8 @@ openssl s_client -connect telemetry.example.com:6514 -servername telemetry.examp
 2. In **Explore → CX-OP**, query `cxop_syslog_tls_messages_total` for TLS messages or `cxop_syslog_datagrams_total` for UDP on the active collector. The `queued` count means accepted for delivery. The `unmatched` count includes unknown and ambiguous source addresses. A test message from an unregistered host must increment this counter without appearing in Loki. `invalid` covers malformed priority, empty or oversized messages from matched senders. `queue_full` indicates insufficient outbox capacity. Counters appear after the first occurrence of each outcome.
 3. If no datagrams arrive, check AP forwarding, configured transport and port, TLS trust, octet-counted framing, source-preserving routing and firewall rules. When `unmatched` rises, verify workspace, current AP management address and discovery freshness. Membership comes from the latest complete inventory, which must be less than 48 hours old. APInfo-derived addresses expire after 24 hours. An AP absent from the latest snapshot is ineligible even while its dashboard inventory row is retained.
 4. If `queued` rises but the panel is empty, inspect the collector logs for `syslog_write_retry`, check the Loki write credentials and Grafana's **CXOP alerts** query data source. In Explore, use `{source="cxop_syslog",workspace="YOUR_WORKSPACE"} | json | ap = "YOUR_AP_ID"`. Loki controls delivered log retention and backup. During an outage the separate persistent syslog queue retries delivery up to the local capacity limit.
+
+The first-boot wizard sets the portal password separately from Grafana. After applying the wizard, sign in as `admin` with the portal password. To change it later, open **System Settings → Portal administrator**.
 
 ## Grafana password rotation
 
@@ -289,3 +291,24 @@ Sign into HTTPS port 9443 on the intended VM. Each page operates on that VM. The
 Settings restoration keeps the destination management address and credentials. Supply these during commissioning or change them through System Settings. For restoration failure, check the portal journal. A copy of the previous settings is retained at `/var/lib/cxop/before-restore.json`. For a complete laptop backup, follow Backup.md.
 
 Build 08 merges imported entries by workspace ID and retains other configured workspaces. Choose an existing workspace to update its settings. Supply new credentials when changing the credential destination. Back up settings before applying changes and use the matching workspace collector in **Logs** and **Service Monitoring** to verify discovery. Restore live credentials and approved decoder profiles on a replacement node before restoring settings. Restarting a collector can interrupt capture. Restarting Docker affects all local containers. Reloading Docker asks the daemon to reread its configuration.
+
+
+### Verify first-boot topology
+
+In **System Settings**, check the selected deployment mode. On a standalone node, import a workspace, verify telemetry in Grafana and inspect Service Monitoring. Only storage1 should be configured. Standalone configuration backups restore to standalone nodes. The legacy fixed-role pair keeps its two destinations.
+
+For automatic HA use **Read cluster status** on either node. Check both nodes are online, the SBD fence is available, and the filesystem, floating IP and active application group have one owner. Follow the supervised failover procedure in Deploy.md. The local wizard stage records configuration progress; live cluster status reports current ownership. Use the production backup procedure for this topology.
+
+### Manage appliance backups and services
+
+Under Backup and Restore select daily scheduling and local backup retention. Enable S3 to set a bucket, optional prefix, AWS region, independent retention and credentials. Changing the bucket or region requires fresh access keys when using key authentication. Stored keys are excluded from API responses and appliance backup archives. Temporary session credentials must be renewed before they expire. S3 expiry preserves the newest recovery chain.
+
+The daily job uses the local VictoriaMetrics snapshot and existing ZIP and S3 recovery formats. Appliance archives are under /var/backups/cxop/sets and contain private node and workspace configuration. Protect the destination. The scheduled backup is separate from the portable settings download. Use Service Monitoring to run the backup job and Logs to inspect backup-job and backup-timer. A completed oneshot job normally returns to inactive.
+
+Workspace Configuration provides Add workspace for live Aruba or the emulator, and Import workspace for JSON. Service Monitoring lists the node's Compose containers. Restart restarts the existing container. Reload configuration recreates it from the saved Compose settings. Pacemaker-owned services are restarted through the HA group.
+
+Before commissioning, runtime bookmarks open System Settings. Documentation remains available in its own tab. After commissioning the runtime menus appear, including Workspace Configuration with Add workspace and Import workspace on collector nodes.
+
+To repeat the build 13 emulator check, sign in to VM1 with the portal password set during first boot. In **Workspace Configuration**, choose **Import workspace**, select `config/emulator/workspaces.json`, then choose **Import workspaces**. Open **Schools in Grafana** with the Grafana credential and select school 1. In the acceptance run, **Total APs** displayed **4** for school 1, and Grafana returned 12 APs across three schools.
+
+A fresh import of the build 13 OVA starts in System Settings with the first-boot wizard. Open Documentation to check the build identifier before commissioning.

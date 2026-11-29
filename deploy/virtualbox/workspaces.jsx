@@ -1,14 +1,17 @@
-import React, {useState} from "react";
+import React, {useState, useRef} from "react";
 
 export function WorkspacePanel({view, apply, report}) {
+  const fileInput = useRef(null);
+  const [choosing, setChoosing] = useState(false);
   const [draft, setDraft] = useState([]);
   const [credentials, setCredentials] = useState({});
   const [imported, setImported] = useState(false);
   const [editing, setEditing] = useState(false);
   function open(list, fromFile=false, existing=false) {
-    setDraft(list); setCredentials({}); setImported(fromFile); setEditing(existing);
+    setChoosing(false); setDraft(list); setCredentials({}); setImported(fromFile); setEditing(existing);
   }
-  if (view.settings.role !== "vm1") return <section><p>Commission VM1 in System Settings and manage the workspaces on its portal.</p></section>;
+  if (view.settings.role === "cluster") return <section><p>Manage the shared production workspace profile on both cluster nodes using the Administrator Guide.</p></section>;
+  if (!["vm1","standalone"].includes(view.settings.role)) return <section><p>Commission VM1 in System Settings and manage the workspaces on its portal.</p></section>;
   function update(i, key, value) {
     setDraft(draft.map((item,n)=>{
       if(n !== i) return item;
@@ -36,10 +39,12 @@ export function WorkspacePanel({view, apply, report}) {
   }
   return <><section><h2>Configured workspaces</h2>
     {view.workspaces.length ? <ul>{view.workspaces.map(s=><li key={s.id}><strong>{s.id}</strong> · {s.simulation?"Emulator":"Live Aruba"} <button onClick={()=>open([s],false,true)}>Edit</button></li>)}</ul> : <p>No workspaces configured.</p>}
-    <button onClick={()=>open([{id:"",inventory_url:""}])}>Add live Aruba workspace</button>
-    <button onClick={()=>open([view.template])}>Configure bundled emulator</button>
-    <label>Import workspace JSON<input type="file" accept=".json,application/json" onChange={upload}/></label>
-    {view.imported && <a className="action" href={"https://"+location.hostname+":3000/d/cxop-schools/schools"}>Open Schools in Grafana</a>}
+    <button onClick={()=>{open([]);setChoosing(true);}}>Add workspace</button>
+    <button onClick={()=>fileInput.current.click()}>Import workspace</button>
+    <input hidden aria-label="Import workspace JSON" ref={fileInput} type="file" accept=".json,application/json" onChange={upload}/>
+    {choosing && <div><h3>Workspace type</h3><button onClick={()=>open([{id:"",inventory_url:""}])}>Live Aruba</button>
+    <button onClick={()=>open([view.template])}>Emulator</button></div>}
+    {view.imported && <a className="action" href={"https://"+location.hostname+":"+(view.settings.grafana_port||3000)+"/d/cxop-schools/schools"}>Open Schools in Grafana</a>}
     </section>{draft.length>0 && <section><h2>{imported?"Review workspace import":"Workspace settings"}</h2><form onSubmit={e=>{e.preventDefault();submit(false);}}>
     {draft.map((s,i)=>{
       function input(label,key,type="text",locked=false) {

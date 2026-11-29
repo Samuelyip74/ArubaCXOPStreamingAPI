@@ -1,6 +1,6 @@
 # Deploy Grafana for Aruba Streaming API
 
-This procedure applies to [Version 1.0.0 build 08](release-note/2026-11-29-1.0.0-build-08.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the build 08 VirtualBox procedure below.
+This procedure applies to [Version 1.0.0 build 10 (unreleased)](release-note/2026-11-29-1.0.0-build-10.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the VirtualBox commissioning procedure below.
 
 Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetrics replica, a gateway and an independent backup timer. Select one application ownership model before starting.
 
@@ -630,9 +630,9 @@ Open the two HTTPS URLs printed by the deployment profile. Each appliance genera
 
 To build a fresh unsigned image, use Windows PowerShell, VirtualBox, Node/npm, Docker Desktop with Ubuntu WSL integration, and Ubuntu WSL with qemu-img, gdisk, cloud-guest-utils, the Ubuntu cloud image signing keyring, and ext4 tools. Make the image versions from compose.emulator.yaml available to the WSL Docker daemon. Run `.\deploy\virtualbox\build.ps1` from the project root. The builder verifies Ubuntu's signed checksum, stages application files and cached containers, and creates the OVA and SHA-256 file under artifacts/virtualbox. Use a fresh output directory for a subsequent build.
 
-### Install build 08 and subsequent portal updates
+### Install build 10 and subsequent portal updates
 
-Build with Windows PowerShell from the repository root using a fresh destination, for example `.\deploy\virtualbox\build.ps1 -OutputDirectory .\artifacts\virtualbox\1.0.0-build-08`. The builder also requires WSL dpkg-deb and genisoimage. It produces the OVA, its deployment launcher and the **CXOP-portal-1.0.0-build-08.iso** optical disc.
+Build with Windows PowerShell from the repository root using a fresh destination, for example `.\deploy\virtualbox\build.ps1 -OutputDirectory .\artifacts\virtualbox\1.0.0-build-10`. The builder also requires WSL dpkg-deb and genisoimage. It produces the OVA, its deployment launcher and the **CXOP-portal-1.0.0-build-10.iso** optical disc.
 
 For a fresh pair, deploy the OVA, then open **System Settings** on VM2 and VM1. Check **Software Update** on each guest for the installed version. For a configured build 06 pair, preserve both guests before upgrading. An administrator with guest root access can attach the trusted disc, mount it read-only and run the following on each guest. This installs only the management application. The appliance service restarts and retains its existing settings and credentials.
 
@@ -650,3 +650,26 @@ If build 06 has no guest administrative login, deploy the build 08 OVA as a sepa
 Sign into VM1, commission it under **System Settings**, then open **Workspace Configuration**. Create a live workspace with its HTTPS inventory URL and bearer token, or supply an OAuth issuer, client ID and client secret. Supply the PEM CA chain when private trust is required. Start with streaming disabled to validate inventory independently. For WSS, install the approved production capture.json and plugins/v3044 directory under `/var/lib/cxop/stream-profiles/<workspace-id>/` with read access for UID 10001. The existing production decoder preparation procedure applies. Then enable streaming and set the verified WSS base URL.
 
 Import the same JSON manifest objects used by the production workspace configuration, or use the bundled emulator manifest. Enter live credentials separately for each imported ID. The appliance keeps them in private node-local files. Use the inventory connection test to verify the HTTPS request before applying. The laptop profile uses its internal replication gateway and keeps the VM1 collector role fixed.
+
+
+### Select the first-boot deployment mode
+
+Open **System Settings** on the uncommissioned appliance and select a deployment mode. For a single VM, launch **Deploy CXOP Standalone.cmd** beside the OVA. It imports one guest with a Wi-Fi bridge. Select **Standalone**, enter local retention and the Grafana password, then configure a workspace. This mode uses one local metrics store and one delivery cursor.
+
+For **High availability (automatic)**, prepare two distinct nodes, resolvable names, a reserved service IP and DNS record, a shared ext4 application disk, an initialized separate SBD disk with slots for both nodes, and tested hardware watchdogs. The Windows pair launcher provides the guests and networking. Attach the shared devices separately. Prepare the production private site files and shared Grafana and outbox directories following section 6A. The laptop emulator workspace format is for standalone and fixed-role operation.
+
+Run **Prepare automatic HA on this node** on each host. The wizard installs cluster packages from Ubuntu and enables pcsd. Supply the tested watchdog path and the hacluster password on each node, then validate the devices and prepare the base services. On the preferred node create the cluster, or continue with the existing matching cluster. Configure SBD fencing, perform the supervised two-way fencing tests from section 6A, then register the failover group. Verify successful ownership using **Read cluster status** and the floating address.
+
+**Replicated laptop pair (fixed roles)** preserves the build 08 workflow for the emulator and dual writes. Existing installations retain their commissioned topology.
+
+### First-boot stepper
+
+Open System Settings and complete Deployment mode, Network addresses, Grafana and Portal administrator password. Enter and confirm the password for this node’s admin account, review the settings, then apply. Sign in again with the new portal password. DHCP is the default on the bridged management interface. For static addressing, reconnect at the new address and confirm within two minutes. An automatic HA installation continues with the cluster preparation stages on each host. Use matching Grafana settings on both HA nodes. Grafana uses port 3000 by default. For a custom port, allow it on the management network and update any VirtualBox NAT forwarding rule for a localhost preview.
+
+The package installs the backup service and timer. Enable daily execution under Backup and Restore after commissioning. The OVA preloads the pinned victoriametrics/vmbackup image and AWS SDK. An optical upgrade downloads missing backup dependencies on first use. Enabling S3 requires the AWS SDK and either an IAM role or credentials authorized for the selected bucket and prefix.
+
+On a fresh node the portal shows only System Settings and Documentation. Complete the first-boot wizard to open the runtime menus. For automatic HA, complete the preferred node through group registration and the second node through node preparation.
+
+For the build 13 VirtualBox acceptance run, VM2 and VM1 were imported from the build 10 OVA and each received the build 13 portal update before commissioning. Both obtained DHCP addresses on the Windows Wi-Fi bridge. Choose the replicated laptop pair and commission VM2 first to reproduce this test.
+
+For a fresh build 13 deployment, open `artifacts/virtualbox/1.0.0-build-13/` and double-click **Deploy CXOP Pair.cmd** or **Deploy CXOP Standalone.cmd**. Keep the launchers, PowerShell scripts and `CXOP-Laptop-unsigned.ova` together. The OVA includes build 13. The separate ISO upgrades an existing appliance.
