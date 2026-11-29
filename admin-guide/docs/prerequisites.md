@@ -2,12 +2,21 @@
 title: Prerequisites
 ---
 
-| Prepare | Acceptance check |
-|---|---|
-| Two Ubuntu Server 24.04 LTS VMs with independent persistent storage, synchronized time and DNS | Each VM and its containers can resolve both node names. Reserve capacity for telemetry, queues and backup staging. |
-| Docker Engine, Compose v2 with BuildKit, Git, Python 3.12+, venv, ACL tools and GNU tar | Run `docker compose version`, `python3 --version` and `timedatectl status`. The guide builds inside Docker. Permit image, npm and Python package downloads or use internal mirrors. |
-| Operator and peer connectivity | Allow peer TCP 8443 for mutual TLS. Allow operator access to Grafana (default 3000) and the guide (default 8444). Install node certificates that cover the names operators use. |
-| A real Aruba workspace | Obtain inventory and OAuth endpoints, client credentials, required CA chains and permissions. To enable WSS, obtain the release-matched schemas and a verified capture configuration. |
-| Recovery storage | Allocate a private backup disk per VM. For S3, provide a bucket, AWS CLI and credentials usable by the timer and by a recovery host. |
+Confirm the following inputs before provisioning the production nodes. Record node-specific values separately from settings shared by both VMs.
 
-Automatic HA additionally requires a floating IP and DNS name, an exclusively mounted shared data filesystem, separate SBD fencing storage and a tested watchdog. Use the detailed [host preparation and package commands](runbooks/Deploy.md#1-prepare-the-vms-and-gather-the-inputs).
+| Requirement | Acceptance criterion |
+|---|---|
+| Compute and storage | Two Ubuntu Server 24.04 LTS guests, each with an OS disk and independent persistent telemetry storage. Size disks for measured ingestion, retention, queue growth and backup staging. |
+| Network identity | Unique hostnames and stable addresses. Both hosts and their containers can resolve both node names. Time synchronization is available on both VMs. |
+| Release and tools | Access to the approved Git release, Docker Engine, Compose v2 with BuildKit, Python 3.12+, venv, GNU tar and ACL tools. The installation procedure includes the host package commands. |
+| TLS material | Peer CA chain and client credentials for mutual TLS, gateway server certificates and a Grafana certificate and key for each node. For Let's Encrypt, arrange a registered DNS zone, automated DNS update credentials and an ACME contact email. Certificate names must cover the DNS names clients use. |
+| Aruba workspace | Authorized inventory and token endpoints, client credentials and CA trust. For streaming, obtain the WSS endpoint, subscriptions, event types and schemas matching the appliance release. |
+| Backup destination | Private persistent storage for local ZIPs. For S3, obtain the destination prefix, one source identifier per node, AWS CLI credentials for the timer and independent recovery access. |
+
+## Additional requirements for automatic failover
+
+Reserve a floating service IP and DNS name. Provide an exclusively mounted shared filesystem for Grafana and outboxes, a separate SBD fencing device and a tested watchdog. Record persistent device identifiers on both nodes. Use the [capacity and placement reference](runbooks/deploy/RUNBOOK.md#operational-checks-and-capacity) when allocating resources.
+
+## Network approval
+
+Provide the network administrator with the node addresses, service IP, operator subnet and upstream endpoints. Review the [firewall rule matrix](firewall-ports.md) before provisioning.

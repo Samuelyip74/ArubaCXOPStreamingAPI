@@ -1,4 +1,13 @@
 **
+!README.md
+!deploy/
+!deploy/RUNBOOK.md
+!deploy/ha/
+!deploy/ha/README.md
+!release-note/
+!release-note/*.md
+!changelog/
+!changelog/change-log-*
 !Deploy.md
 !Runtime.md
 !Backup.md
@@ -10,3 +19,6 @@
 !admin-guide/nginx.conf
 !admin-guide/docs/
 !admin-guide/docs/*.md
+!admin-guide/static/
+!admin-guide/static/img/
+!admin-guide/static/img/system-architecture.png

@@ -1,5 +1,5 @@
 module.exports = {
-  title: 'CX-OP Administrator Guide',
+  title: 'Grafana for Aruba Streaming API',
   url: 'https://localhost',
   baseUrl: '/',
   trailingSlash: true,
@@ -13,7 +13,7 @@ module.exports = {
     sitemap: false,
   }]],
   themeConfig: {
-    navbar: {title: 'CX-OP Administrator Guide', items: [
+    navbar: {title: 'Grafana for Aruba Streaming API', items: [
       {to: '/cli/', label: 'CLI commands', position: 'right'},
       {to: '/references/', label: 'References', position: 'right'},
     ]},

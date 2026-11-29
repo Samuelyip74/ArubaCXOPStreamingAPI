@@ -1,6 +1,6 @@
 # Two-VM operations
 
-Use the [configuration directory map](../README.md#where-to-configure-the-project) to locate topology, subscription, dashboard and provisioning settings.
+Use this runbook for a manually promoted two-node installation. It covers resource placement, capacity measurement, promotion and recovery. For a Pacemaker installation, follow the [cluster procedures](ha/README.md). Locate configuration files in the [project configuration map](../README.md#where-to-configure-the-project).
 
 ## Placement and prerequisites
 
@@ -123,3 +123,5 @@ Automatic AP discovery commits new aliases with their first samples in the local
 - **Full shutdown.** Demote capture first, wait for both pending counts to reach zero if reachable, then run `docker compose stop` on both hosts and stop the backup timers. Maintain storage and outbox directories. Disconnected source coverage depends on HPE replay support. Restart storage, gateways and standby writers first, verify health, then activate one fenced-in collector and re-enable timers.
 - **Upgrade and rollback.** Record image digests, immutable build/bundle checksum, config and provisioning on both hosts. Take and restore-test backups. Copy offline Grafana DB and quiesced outbox before a migration. Upgrade standby-side components first. Validate reads, cursors, dedup, retention and dashboards, then do a fenced switchover and upgrade the former active. On a new CX-OP release, create an isolated adapter/bundle, compare descriptors and test with sanitized real fixtures. For rollback restore the last compatible image/config set. If on-disk formats changed, restore a compatible snapshot into a fresh volume and reconcile subsequent samples from the healthy node. Rewinding an outbox can resend samples. Keep queues and destination identities paired.
 - **Both nodes lost.** Recovery depends on the last completed off-host backups and independent copies of config, PKI, generated schemas and credentials. Local outboxes and newer samples can be lost. The pair cannot make a safe autonomous promotion decision during a partition. Daily independent backups and manual fencing determine the achievable recovery point and time.
+
+For deployments using Let's Encrypt, verify the browser certificate and both certificate timers on each VM after host replacement or manual promotion. Follow the [runtime certificate checks](../Runtime.md#verify-browser-certificate-renewal).

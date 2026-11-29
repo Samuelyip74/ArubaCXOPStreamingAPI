@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Pacemaker OCF agent for the single active CX-OP Compose workload."""
+"""Pacemaker OCF agent for the single active Grafana for Aruba Streaming API Compose workload."""
 import json
 import subprocess
 import sys
@@ -13,8 +13,8 @@ NOT_RUNNING = 7
 METADATA = """<?xml version="1.0"?>
 <resource-agent name="stack" version="1.0">
 <version>1.0</version>
-<longdesc lang="en">All workspace collectors and Grafana on the exclusively mounted CX-OP data volume.</longdesc>
-<shortdesc lang="en">Active CX-OP services</shortdesc>
+<longdesc lang="en">All workspace collectors and Grafana on the exclusively mounted telemetry data volume.</longdesc>
+<shortdesc lang="en">Active Grafana for Aruba Streaming API services</shortdesc>
 <parameters/>
 <actions>
 <action name="start" timeout="240s"/>
@@ -90,5 +90,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1]))
     except (OSError, ValueError, KeyError, IndexError, subprocess.CalledProcessError) as exc:
-        print(f"CX-OP cluster action failed: {exc}", file=sys.stderr)
+        print(f"Grafana for Aruba Streaming API cluster action failed: {exc}", file=sys.stderr)
         sys.exit(1)

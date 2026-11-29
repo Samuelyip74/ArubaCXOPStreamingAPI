@@ -1,12 +1,32 @@
-# Runtime operations
+# Grafana for Aruba Streaming API runtime operations
 
-Use this guide after [production installation](Deploy.md). Production commands use Bash in `/opt/cxop` on a Linux VM, with permission to run Docker and manage the project files. They assume the deployment guide’s `SITE=./site`, `DATA=./data` and Linux `COMPOSE_FILE=compose.yaml:.workspace-build/compose.json`. Substitute your actual storage paths if you changed them. Commands affect only the host where you run them. The [local emulator commands](#local-emulator) use a separate Compose project.
+Release baseline: [Version 1.0.0 build 04](release-note/2026-11-29-1.0.0-build-04.md).
 
-**Pacemaker deployments:** cluster ownership controls Grafana and all collectors. Use the cluster operations below for restarts, takeover and configuration changes. Direct Compose role changes and the manual failover procedure apply to the standalone deployment.
+Use these procedures on a commissioned production pair. Run commands from `/opt/cxop` in Bash with permission to administer Docker and the installed files. Examples assume `SITE=./site`, `DATA=./data` and the Linux Compose file list `compose.yaml:.workspace-build/compose.json`. Substitute the installed paths when they differ.
+
+| Environment | Service control |
+|---|---|
+| Pacemaker | Manage Grafana and collectors through the cluster resource group. Manage storage and the gateway on each node with Compose. |
+| Manual promotion | Apply the host role in the private `.env` and verify peer state before enabling capture. |
+| Local emulator | Use the [emulator commands](#local-emulator) with its separate Compose project. |
+
+For initial setup, follow [Deployment](Deploy.md). When diagnosing access or scrape failures, check the relevant source, destination and port against the [firewall matrix](admin-guide/docs/firewall-ports.md).
+
+The **System architecture** diagram in the guide's Introduction shows the collector write paths and Grafana query path. During failover, check the cluster owner and each node-local replica separately.
+
+For panel definitions and investigation examples, open **Administrator Guide → How to Use the System → Use Grafana**. When recording an incident, include the workspace, school, AP identifier, dashboard time range and the relevant series labels.
 
 ## Open the administrator guide
 
-Browse to `https://<node-DNS>:8444/` on the operator network. Substitute `DOCS_PORT` when configured. The `admin-guide` service runs independently on both production nodes. Check it with `docker compose ps admin-guide` and `docker compose logs --tail=30 admin-guide`. After installing a new release, rebuild the guide on each VM with `docker compose up -d --build --no-deps admin-guide`. After renewing the Grafana certificate or key, recreate the guide container to reload the mounted files.
+Browse to `https://<node-DNS>:8444/` on the operator network. Substitute `DOCS_PORT` when configured. The `admin-guide` service runs independently on both production nodes. Check it with `docker compose ps admin-guide` and `docker compose logs --tail=30 admin-guide`. After installing a new release, rebuild the guide on each VM with `docker compose up -d --build --no-deps admin-guide`. The automatic certificate publisher reloads nginx after rotation. For an operator-managed certificate, validate the new pair and run `docker compose exec -T admin-guide nginx -t && docker compose exec -T admin-guide nginx -s reload`.
+
+If the page is unavailable, run `docker compose ps --all admin-guide` and check the service logs. An nginx certificate-loading error can mean `SITE/grafana/server.crt` or `server.key` is a directory. On a production host, verify both paths resolve to readable PEM files for the installed node, then recreate the guide with `docker compose up -d --force-recreate --no-deps admin-guide`. On a workstation using the [local overlay](Deploy.md#10-operate-and-hand-over), open `http://127.0.0.1:8444/` on the same machine. Substitute the configured `DOCS_PORT` in either URL.
+
+Use the **Getting Started** readiness record to verify a replacement VM's physical IP, persistent disk mounts and node identity. The cluster creation and SBD initialization steps apply only to a new deployment; rejoin an existing pair through its recovery procedure. Use **Component References / Installed procedures** for the full procedures shipped with the running release. To review an upgrade, open **Production Release Notes**, then **Change Log** for its dated entries. If a newly checked-out entry is missing, rebuild the guide on each node and refresh the page.
+
+## Apply a new build or release
+
+Follow [Upgrade an Installed System](admin-guide/docs/upgrades.md). Use the guide-only path for documentation builds and the deployment-mode procedure for changes to application images, dependencies or storage.
 
 ## Check the system
 
@@ -43,7 +63,9 @@ In Grafana **Explore → CX-OP**, check `sum by(workspace)(cxop_active)`. Expect
 | Restart the local query/write gateway | `docker compose restart gateway` | Verify peer reachability and pending writes on both nodes. |
 | Restart one storage replica | `docker compose restart storage` | First confirm the peer serves queries and the active outbox has headroom. Check backlog drains after restart. |
 
-To stop the whole installation, demote the active host as described under [failover](#failover-and-failback). Keep both storage instances and writers running until `cxop_pending_samples` reaches zero for reachable destinations. Record outstanding counts for any unavailable replica. Once any running backup finishes, run `systemctl stop cxop-backup.timer` and `docker compose stop` on both hosts. To resume, start both in standby with `docker compose up -d`, verify scrapes, activate one host, and run `systemctl start cxop-backup.timer` on each. Keep persistent volumes, outboxes and bind-mounted data in place.
+For a **Pacemaker full-pair shutdown**, stop both backup timers and wait for active backups to finish. Record pending writes. Disable the group once with `pcs resource disable cxop-service --wait=300`, verify the shared mount and IP are released, then run `pcs cluster stop --all`. Stop Compose on each VM before powering it off. After boot, verify storage mounts and run `docker compose up -d --wait storage gateway admin-guide` on both. Start the cluster if stopped, enable the service group once, verify exclusive ownership, and resume the backup timers.
+
+**Manual deployment.** To stop the whole installation, demote the active host as described under [failover](#failover-and-failback). Keep both storage instances and writers running until `cxop_pending_samples` reaches zero for reachable destinations. Record outstanding counts for any unavailable replica. Once any running backup finishes, run `systemctl stop cxop-backup.timer` and `docker compose stop` on both hosts. To resume, start both in standby with `docker compose up -d`, verify scrapes, activate one host, and run `systemctl start cxop-backup.timer` on each. Keep persistent volumes, outboxes and bind-mounted data in place.
 
 ## Grafana password rotation
 
@@ -178,7 +200,7 @@ done
 | Inventory works, stream charts empty | Check `cxop_connected{topic="ap-monitoring"}` and `increase(cxop_messages_total{outcome="decoded"}[10m])` | Verify workspace streaming flag, WSS path/event types, CA trust and schema manifest. Run the [offline capture preflight](Deploy.md#8-enable-real-wss-telemetry). |
 | Numeric panels work, event tables empty | Check the selected time range and workspace, then Grafana’s **CXOP alerts** data source | Verify the relevant stream, feature settings, external Loki push URL, writer token, query authorization and retention. |
 | Samples delayed or only one replica current | Compare `cxop_pending_samples` and `cxop_oldest_seconds` per target. Run `df -h data` on both hosts | Check gateway TCP 8443, mutual TLS and storage free space. Query each replica locally. Preserve pending outbox files during recovery. |
-| Grafana rejects login | Confirm which VM URL you opened | Each production VM owns its account database. Check the private root `.env` and the password rotation procedure above. |
+| Grafana rejects login | Confirm which VM URL you opened | In manual mode, verify the account on the intended VM. In HA mode, check the shared Grafana database on the active node. Follow the password rotation procedure above. |
 | Backup age rising | Check timer, journal and marker using the backup commands above | Verify access to the external node/date destination and that local storage can create a snapshot; rerun the service after repair. |
 
 For a numeric check that bypasses Grafana query failover, run on **each VM**, using the same encoded query and time. This example checks scrape health:
@@ -200,3 +222,30 @@ docker compose -f compose.emulator.yaml exec -T emulator python /demo/check.py
 ```
 
 Open [Schools](http://127.0.0.1:3300/d/cxop-schools) for Viewer access or use the [emulator admin login instructions](README.md#try-the-local-ap-emulator). Stop with `docker compose -f compose.emulator.yaml stop`; resume with `docker compose -f compose.emulator.yaml up -d`. The production backup timer and two-VM promotion procedure apply to the production stack.
+
+## Verify browser certificate renewal
+
+For CA-issued and self-signed certificates, check expiry with `openssl x509 -in site/grafana/server.crt -noout -enddate` on each node. Before expiry, stage the replacement using the corresponding procedure in [Installation](Deploy.md#4-prepare-site-files-tls-and-the-grafana-password). For self-signed certificates, distribute the replacement public certificate to clients first. Retain a protected copy of the current pair, install the verified replacement pair and reapply the UID 472 ACL. Run `docker compose exec -T admin-guide nginx -t && docker compose exec -T admin-guide nginx -s reload` and allow a minute for Grafana to load the files. Compare each listener with the installed certificate fingerprint. Use the workstation trust bundle when checking a private CA or self-signed certificate.
+
+Run the following on each VM that uses [automatic browser certificates](Deploy.md#automatic-browser-certificates). Check the latest issuance, the two schedules and the last publisher result.
+
+```bash
+certbot certificates --cert-name cxop-browser
+systemctl list-timers --all certbot.timer cxop-browser-tls.timer
+journalctl -u certbot.service -u cxop-browser-tls.service --since '7 days ago'
+systemctl show cxop-browser-tls.service -p Result -p ExecMainStatus
+certbot renew --cert-name cxop-browser --dry-run
+```
+
+From a workstation with the production CA trust store, compare the served SHA-256 fingerprint with `openssl x509 -in /etc/letsencrypt/live/cxop-browser/fullchain.pem -noout -fingerprint -sha256` on the serving node. Use each node name for its guide and the floating DNS name for HA Grafana. Substitute the configured ports.
+
+```bash
+for endpoint in vm1.example.com:8444 telemetry.example.com:3000; do
+  host=${endpoint%:*}
+  curl --fail --silent --show-error --output /dev/null "https://$endpoint/"
+  openssl s_client -connect "$endpoint" -servername "$host" </dev/null 2>/dev/null |
+    openssl x509 -noout -dates -subject -fingerprint -sha256
+done
+```
+
+If issuance failed, check the DNS token, public TXT propagation and outbound connectivity. If issuance succeeded but a listener serves an older certificate, run `systemctl start cxop-browser-tls.service`, inspect its journal, and allow a minute for Grafana. Check that the guide has the directory mount and Grafana has the watcher from the current release. After failover compare Grafana with the new owner's lineage. To return to private PKI, stop and disable `cxop-browser-tls.timer`, wait for any active publisher to finish, replace both managed links with regular PKI files and restore the Grafana read ACL. Validate and reload nginx. Retire the dedicated lineage with `certbot delete --cert-name cxop-browser` after verifying both endpoints.

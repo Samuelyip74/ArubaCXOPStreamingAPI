@@ -36,6 +36,6 @@ if args.rest_inventory or args.workspaces:
     if args.workspaces:
         for name, panel in zip(sorted(metrics), panels, strict=True):
             panel["targets"][0]["expr"] = name + '{workspace="$workspace",ap="$ap"}'
-print(json.dumps({"uid": "cxop-aps", "title": "CX-OP 3.0.4.4 access points", "schemaVersion": 39,
+print(json.dumps({"uid": "cxop-aps", "title": "Grafana for Aruba Streaming API - Access points (3.0.4.4)", "schemaVersion": 39,
                   "templating": {"list": variables},
                   "panels": panels}, indent=2))

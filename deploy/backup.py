@@ -55,9 +55,12 @@ def capture_config(stage, data, site):
             files.append(str(path))
     config = stage / "configuration"
     config.mkdir()
-    for name, source, entries in [("project", ".", files), ("site", site, ["."])]:
-        command("tar", "--acls", "--xattrs", "--dereference", "-cf", config / (name + ".tar"),
-                "-C", source, "--", *entries)
+    tar_options = ["tar", "--acls", "--xattrs", "--dereference"]
+    command(*tar_options, "-cf", config / "project.tar", "-C", ".", "--", *files)
+    # Archive the active, self-contained PEM pair while the publisher holds still.
+    command("flock", "--shared", site, *tar_options, "--exclude=./grafana/.le-current",
+            "--exclude=./grafana/.le-a", "--exclude=./grafana/.le-b", "--exclude=./grafana/.le-stage-*",
+            "-cf", config / "site.tar", "-C", site, "--", ".")
 
     overlay = Path(".workspace-build/compose.json")
     ha = (overlay.is_file() and ".workspace-build/compose.json" in os.environ.get("COMPOSE_FILE", "")

@@ -1,6 +1,6 @@
 {
   "uid": "cxop-aps",
-  "title": "CX-OP 3.0.4.4 access points",
+  "title": "Grafana for Aruba Streaming API - Access points (3.0.4.4)",
   "schemaVersion": 39,
   "panels": [
     {

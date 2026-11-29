@@ -1,0 +1,10 @@
+# Local workstation only. Production uses the HTTPS service in compose.yaml.
+services:
+  admin-guide:
+    build:
+      target: local-guide
+    ports: !override
+      - "127.0.0.1:${DOCS_PORT:-8444}:80"
+    volumes: !reset []
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]

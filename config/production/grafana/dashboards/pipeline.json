@@ -1,6 +1,6 @@
 {
   "uid": "cxop-pipeline",
-  "title": "CX-OP ingestion and storage",
+  "title": "Grafana for Aruba Streaming API - Ingestion and storage",
   "schemaVersion": 39,
   "timezone": "utc",
   "refresh": "30s",

@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish the current Certbot browser certificate to Grafana and the administrator guide
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/cxop
+EnvironmentFile=/opt/cxop/.env
+RuntimeDirectory=cxop-browser-tls
+RuntimeDirectoryPreserve=yes
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/cxop/deploy/publish_certificate.py

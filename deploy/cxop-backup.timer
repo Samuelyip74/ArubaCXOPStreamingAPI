@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily CX-OP full backup and optional S3 publication
+Description=Daily Grafana for Aruba Streaming API full backup and optional S3 publication
 
 [Timer]
 OnCalendar=*-*-* 02:00:00 UTC

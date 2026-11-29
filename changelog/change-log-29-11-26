@@ -1,0 +1,31 @@
+Added daily full configuration and database backups with local rotation, periodic S3 full copies and daily database deltas. Added verified local and S3 chain recovery, retention controls, recovery tests and Backup.md.
+Bundled each daily local full into a single compressed ZIP with automatic extraction and checksum verification during restore. Preserved local retention, pre-upgrade directory restores and S3 full/delta publication.
+Added a ten-section Docusaurus administrator guide with the installed release runbooks. Production Compose serves the guide over HTTPS on both nodes, including automatic HA installations.
+
+Added loopback-only HTTP access for workstations without Grafana TLS files and disabled automatic creation of missing production TLS mount paths. Documented access and restart-loop diagnosis.
+
+Published the complete project guides, production release notes and dated change logs in the installed documentation. Added per-commit release-note and daily change-log instructions to AGENTS.md.
+
+Reordered the administrator guide into eleven top-level chapters. Linked sign-in from How to Use the System, grouped detailed manuals under Component References, and placed Production Release Notes and Change Log last.
+
+Rewrote the operator chapters around building the VMs, installing and configuring the telemetry pair, commissioning Aruba streaming, operating both service modes and restoring local or S3 backups.
+
+Moved Prerequisites ahead of Getting Started in the administrator guide.
+
+Renamed the project to Grafana for Aruba Streaming API across the administrator guide, project manuals, production dashboard titles and service descriptions.
+
+Revised the administrator manual, operating procedures and release references. Added a Firewall Ports chapter after Prerequisites with direction, protocol, deployment scope and verification steps.
+
+Expanded Getting Started into a pre-checkout procedure for both Ubuntu VMs, including static networking, persistent storage, host tools, two-node Pacemaker and SBD commissioning, fencing verification and installation handoff.
+
+Added optional Let's Encrypt DNS-01 issuance, automatic renewal and live certificate publication for Grafana and the administrator guide. Full backups retain the active PEM pair. Updated installation, operation, firewall and recovery instructions.
+
+Documented CA-issued, Let's Encrypt and self-signed browser TLS installation, workstation trust, certificate checks and manual rotation for both VMs.
+
+Expanded How to Use the System with navigation and a panel-by-panel operator reference for all five provisioned Grafana dashboards, including coverage, units, thresholds and missing data.
+
+Added a production system architecture PNG to the administrator guide Introduction showing HA ownership, data paths, node-local storage and backup destinations.
+
+Added an administrator upgrade chapter for guide-only builds and production releases, with manual and Pacemaker deployment steps, backup verification, acceptance and rollback.
+
+Released version 1.0.0 build 04. Published the consolidated production release note, aligned the collector package version and administrator guide, and included the browser TLS, backup and operational documentation updates since build 03.

@@ -3,16 +3,36 @@ title: Introduction
 slug: /
 ---
 
-This guide is for administrators operating the two-node Aruba Central On-Premises telemetry deployment. Use it to commission a workspace, verify that an access point is reporting, and recover a node after disk loss.
+Grafana for Aruba Streaming API collects access-point inventory, measurements and events from authorized Aruba workspaces. This manual covers a production pair of Ubuntu servers, from VM provisioning to recovery after a node failure.
 
-## How a measurement reaches Grafana
+**Installed documentation:** [Version 1.0.0 build 04](runbooks/release-note/2026-11-29-1.0.0-build-04.md).
 
-The active collector discovers APs through REST and receives enabled streaming events over WSS. It buffers writes in a SQLite outbox and delivers numeric samples to VictoriaMetrics on both nodes. Grafana queries the replicas through HAProxy. Event history uses an external Loki service when configured.
+## System architecture
 
-## Choose your starting point
+![Two-node HA architecture. One active collector group writes to both VictoriaMetrics replicas. Grafana reads through HAProxy. Each VM runs its own guide and backup timer.](pathname:///img/system-architecture.png)
 
-- **New installation:** gather the [prerequisites](prerequisites.md) and follow [installation](installation.md).
-- **Existing installation:** [check system health](getting-started.md), [sign in](login.md), then [verify an AP](usage.md).
-- **Replacement node:** choose [local ZIP recovery](local-backup.md) or [S3 full and delta recovery](s3-backup.md).
+[Open the full-resolution architecture diagram (PNG)](pathname:///img/system-architecture.png)
 
-In automatic HA mode, Pacemaker owns Grafana and the collectors. Both nodes run storage, a gateway, the administrator guide and their own backup timer. In manual mode, operators fence the former active collector before promoting its peer.
+In automatic HA mode, the active collectors initiate REST and WSS connections to Aruba Central. They write metrics to both nodes through mutually authenticated gateways. Grafana queries through its local HAProxy endpoint, which prefers VM1 and uses VM2 when VM1 is unavailable. The optional Loki connection carries event writes from collectors and event queries from Grafana.
+
+After fencing a failed owner, Pacemaker can move the floating IP, shared filesystem, Grafana and collectors to the surviving node. Pending writes for an unavailable replica stay in the SQLite outbox for retry. Each node retains its own metrics disk and local backup destination.
+
+| Component | Responsibility |
+|---|---|
+| Workspace collector | Discovers APs through REST, receives subscribed events over WSS and queues writes in a persistent SQLite outbox. |
+| VictoriaMetrics and HAProxy | Each node stores a telemetry replica. The gateways authenticate inter-node requests and provide Grafana with a query endpoint. |
+| Grafana | Displays school and AP dashboards and evaluates provisioned alerts. External Loki supplies event history when configured. |
+| Backup service | Creates a daily full ZIP on each node and optionally publishes periodic full backups and daily database deltas to S3. |
+
+## Deployment modes
+
+In automatic HA mode, Pacemaker assigns Grafana, the workspace collectors, the shared filesystem and the service address to one node. In manual mode, the operator confirms that the previous active collector is stopped or fenced before promoting its peer. Both modes maintain independent telemetry storage on each node.
+
+## Operating procedures
+
+- **Commission a new pair.** Review [Prerequisites](prerequisites.md) and [Firewall Ports](firewall-ports.md), provision the VMs under [Getting Started](getting-started.md), then complete [Installation](runbooks/installation.md).
+- **Operate an installed pair.** Use [How to Use the System](usage.md) for service control, Grafana access and telemetry verification.
+- **Recover a node.** Select [Local Backup and Restore](local-backup.md) for a dated ZIP or [S3 Backup and Restore](s3-backup.md) for a published recovery point.
+- **Upgrade an installed pair.** Follow [Upgrade an Installed System](upgrades.md) and review the [Production Release Notes](runbooks/releases.md) and the [Change Log](runbooks/changes.md) for the installed and target releases.
+
+The installation chapter includes [optional Let's Encrypt setup](runbooks/installation.md#automatic-browser-certificates) for browser access to Grafana and this guide.

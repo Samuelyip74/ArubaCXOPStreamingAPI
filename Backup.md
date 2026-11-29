@@ -1,10 +1,17 @@
-# CX-OP backup and recovery
+# Grafana for Aruba Streaming API backup and recovery
 
-Each production VM creates a self-contained full backup every UTC day. S3 stores periodic copies of those full backups and, by default, one database delta on each intervening day. For example, with a seven-day interval, a Sunday full followed by six successful daily runs can recover Sunday's configuration and Saturday's database. The following Sunday starts an independent chain.
+Select a recovery source according to the required configuration and database dates. Each node creates an independent recovery history.
+
+| Recovery source | Configuration restored | Database restored |
+|---|---|---|
+| Local full ZIP | Configuration captured on the selected UTC date | Database snapshot from the same full |
+| S3 full with subsequent deltas | Configuration in the selected full | Database advanced through the last selected, verified delta |
+
+With a seven-day S3 full interval, a Sunday full followed by six successful daily deltas can restore Sunday's configuration and Saturday's database. The next full starts an independent recovery chain.
 
 ## Settings
 
-Edit the private `/opt/cxop/.env` on each VM. The systemd service reads it on each invocation. Use literal values.
+Configure the backup job in `/opt/cxop/.env` on each source VM. Use literal values suitable for a systemd environment file. Changes take effect on the next service invocation.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -90,3 +97,7 @@ Find available full and point dates with `aws s3 ls s3://your-bucket/telemetry/c
 Existing full directories under `BACKUP_DIR/sets/YYYY-MM-DD/` remain valid inputs to `--local` and expire under normal retention. If a full directory already exists for today when upgrading, the job reuses it and writes the next day's full as a ZIP.
 
 The first upload in the new `chains/` namespace starts a full. An explicitly empty `BACKUP_S3_URI` selects local-only mode. When that variable is absent, the service still accepts the previous S3 `BACKUP_ROOT`. Older database-only local sets directly beneath `BACKUP_DIR` age out under the local retention setting. Older S3 date prefixes remain available under their original names and need their original retention policy. For those legacy sets, use the pinned vmrestore image with the completed old directory or S3 date prefix as its source and an empty storage destination. Recover their configuration from your previous configuration backup.
+
+## Recover browser TLS on a replacement node
+
+Full local ZIPs and S3 full snapshots contain the active browser chain and private key as files in the site configuration. Protect each full copy as a credential. Restore the node's matching configuration and verify certificate names and expiry before serving traffic. Database deltas do not rotate certificates. Certbot accounts, renewal settings, DNS API credentials and host timers live outside the project backup. On a rebuilt VM, recover those from the host secret store or repeat [automatic browser certificate installation](Deploy.md#automatic-browser-certificates) to reissue and enable both timers. Verify the served chain after recovery.

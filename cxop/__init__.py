@@ -1,1 +1,1 @@
-"""CX-OP telemetry collection."""
+"""Telemetry collection for Grafana for Aruba Streaming API."""

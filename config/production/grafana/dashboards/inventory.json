@@ -1,6 +1,6 @@
 {
   "uid": "cxop-rest-inventory",
-  "title": "CX-OP deployed AP inventory",
+  "title": "Grafana for Aruba Streaming API - Deployed AP inventory",
   "schemaVersion": 39,
   "refresh": "1m",
   "templating": {

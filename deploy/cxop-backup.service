@@ -1,5 +1,5 @@
 [Unit]
-Description=Back up CX-OP configuration and databases locally and optionally to S3
+Description=Back up Grafana for Aruba Streaming API configuration and databases locally and optionally to S3
 Requires=docker.service
 After=docker.service network-online.target
 

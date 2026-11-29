@@ -1,10 +1,17 @@
-# Aruba CX-OP telemetry for Grafana
+# Grafana for Aruba Streaming API
 
-The installed production Administrator Guide is available at `https://<node-DNS>:8444/` (or the configured `DOCS_PORT`). See [installation and handover](Deploy.md#10-operate-and-hand-over).
+**Current release:** [Version 1.0.0 build 04](release-note/2026-11-29-1.0.0-build-04.md).
 
-Start with the [production deployment guide](Deploy.md) to commission the two VMs and verify live AP delivery.
+This release provides the collector, data stores, gateways, dashboards and deployment tools for a two-node Aruba telemetry installation. Production deployment and local simulation use separate Compose projects.
 
-For automatic VM1-to-VM2 takeover and one Grafana address, see the [hypervisor-independent Linux cluster deployment](deploy/ha/README.md).
+| Task | Procedure |
+|---|---|
+| Commission the production pair | [Deployment and acceptance](Deploy.md) |
+| Configure automatic ownership transfer | [Pacemaker installation and fencing](deploy/ha/README.md) |
+| Operate an installed system | [Runtime procedures](Runtime.md) |
+| Recover a node or a database | [Backup and recovery](Backup.md) |
+
+Access the installed manual at `https://<node-DNS>:8444/`, substituting `DOCS_PORT` when configured. The loopback-only workstation overlay serves the manual at [http://127.0.0.1:8444/](http://127.0.0.1:8444/).
 
 ## Where to configure the project
 
@@ -202,3 +209,5 @@ For operation lookup, load a release-matched OpenAPI 3 or Swagger 2 document wit
 
 For a CX-OP appliance and multiple Central cloud workspaces, use the [multi-workspace deployment](Deploy.md#multiple-source-workspaces). Each source gets a dedicated collector, credentials, daily inventory and queue on each VM. The inventory dashboard selects the source before the school. The single-source configuration remains available for existing installations.
 
+
+Grafana and the administrator guide support optional Let's Encrypt certificates on both nodes. Follow [automatic browser certificate installation](Deploy.md#automatic-browser-certificates) for DNS validation, unattended renewal and upgrade steps.

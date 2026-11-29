@@ -1,6 +1,8 @@
 ﻿# Automatic two-node failover
 
-This production mode runs on two Linux hosts with Docker, Pacemaker and Corosync. It uses a floating IPv4 service address and **disk-based SBD with a working watchdog**. No hypervisor credentials, VM power API, third application server or Kubernetes control plane are required. The independent storage and watchdog are prerequisites. Two hosts observing only each other's heartbeats cannot safely decide which may continue ingesting during a partition.
+Use this procedure to assign Grafana and all workspace collectors to one owner in a two-node Pacemaker cluster. Corosync provides membership, SBD and the watchdog provide fencing, and Pacemaker manages the shared filesystem and floating service address. Verify both fencing paths before registering the application group.
+
+The following table identifies the resources that move after a confirmed owner failure.
 
 | Function | Normal placement | After VM1 is fenced |
 |---|---|---|
@@ -18,6 +20,8 @@ This production mode runs on two Linux hosts with Docker, Pacemaker and Corosync
 
 ## Prepare the cluster
 
+If the cluster was commissioned before repository checkout, verify quorum and fencing, then resume at [Prepare the application](../../Deploy.md#prepare-the-application) with the recorded node, service and storage values.
+
 Use the production VM, TLS, credential and storage setup in [Deploy.md](../../Deploy.md). For a fresh HA deployment skip the manual activation step. For a migration schedule a maintenance window. Demote all old collectors, drain their queues on **both** nodes, stop the old Grafana and all collector containers on both nodes, and verify Docker will not restart an old active container. Back up both nodes' local state before cutover.
 
 On Ubuntu install the cluster packages on both hosts. Use the unique node names reported by `uname -n` in Corosync and SBD. Set a private `hacluster` password on both nodes for initial pcs administration.
@@ -28,7 +32,7 @@ systemctl enable --now pcsd
 passwd hacluster
 ```
 
-Have the storage administrator initialize the **dedicated empty fencing device** with the distribution's SBD procedure, allocate a slot for each node, and configure the same device(s), watchdog device and measured timeouts on both hosts in `/etc/default/sbd`. Initialize fencing metadata once only. Never initialize SBD on the application data device. Enable the SBD service before starting Pacemaker and verify watchdog operation and slot names on both hosts. Use disk-based fencing; size the Pacemaker fencing timeout above SBD's message-wait time plus execution margin. [SBD device and watchdog configuration](https://manpages.ubuntu.com/manpages/noble/en/man8/sbd.8.html) · [fence_sbd parameters](https://manpages.ubuntu.com/manpages/noble/en/man8/fence_sbd.8.html)
+Have the storage administrator initialize the **dedicated empty fencing device** with the distribution's SBD procedure, allocate a slot for each node, and configure the same device(s), watchdog device and measured timeouts on both hosts in `/etc/default/sbd`. Initialize fencing metadata once only. Never initialize SBD on the application data device. Enable the SBD service before starting Pacemaker and verify watchdog operation and slot names on both hosts. Use disk-based fencing; allow at least twice SBD's message-wait time for the Pacemaker fencing timeout and account for measured delays. [SBD device and watchdog configuration](https://manpages.ubuntu.com/manpages/noble/en/man8/sbd.8.html) · [fence_sbd parameters](https://manpages.ubuntu.com/manpages/noble/en/man8/fence_sbd.8.html)
 
 From one node, set real values for the shell variables in the following commands. For a **new** cluster:
 
@@ -88,3 +92,5 @@ The group mounts the filesystem, acquires the IP, then starts all collectors and
 On the owner, check all expected workspace connections, an AP source timestamp and the shared Grafana account. Run `findmnt /srv/cxop-ha` and `docker ps --filter label=io.cxop.ha=active` on **both** nodes. Exactly one node should own both the filesystem and the active containers.
 
 Test a planned move, owner power loss, network partition, failed fencing and return of the former owner. Record takeover time and source gap. Verify failed or unverifiable fencing blocks unsafe promotion, old collectors do not restart after reboot, the same Grafana URL and accounts work, pending queues survive, VM2 backup succeeds and VM1 catches up after recovery. Loss of the entire shared state volume requires restore. With only one running node, new metrics have a single available replica until the other returns. Source replay remains release-dependent.
+
+For Let's Encrypt, issue an independent certificate on each VM containing its node name and the floating DNS name. After a planned move, check the fingerprint on Grafana against the new owner's lineage. Follow the [certificate installation procedure](../../Deploy.md#automatic-browser-certificates).

@@ -3,9 +3,14 @@ WORKDIR /src/admin-guide
 COPY admin-guide/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY admin-guide/ ./
-COPY Deploy.md Runtime.md Backup.md /src/
+COPY README.md Deploy.md Runtime.md Backup.md /src/
+COPY deploy/ /src/deploy/
+COPY release-note/ /src/release-note/
+COPY changelog/ /src/changelog/
 RUN npm run build
 
-FROM nginx:stable-alpine
-COPY admin-guide/nginx.conf /etc/nginx/conf.d/default.conf
+FROM nginx:stable-alpine AS local-guide
 COPY --from=build /src/admin-guide/build /usr/share/nginx/html
+
+FROM local-guide AS production
+COPY admin-guide/nginx.conf /etc/nginx/conf.d/default.conf

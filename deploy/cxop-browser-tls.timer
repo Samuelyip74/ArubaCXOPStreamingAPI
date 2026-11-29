@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a renewed browser certificate every five minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+Unit=cxop-browser-tls.service
+
+[Install]
+WantedBy=timers.target

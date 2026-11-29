@@ -1,4 +1,4 @@
-"""Recover a full CX-OP backup and its daily database deltas to a new directory."""
+"""Recover a full Grafana for Aruba Streaming API backup and its daily database deltas to a new directory."""
 import argparse
 import json
 import os
