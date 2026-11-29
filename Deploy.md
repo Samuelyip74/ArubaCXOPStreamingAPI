@@ -9,7 +9,7 @@ Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetr
 | Automatic HA | Steps 1 through 5, **6A**, then 7 through 10 | Pacemaker starts Grafana and all workspace collectors on the preferred node, VM1. |
 | Manual promotion | Steps 1 through 5, **6B**, then 7 through 10 | The operator activates VM1 after verifying standby status on VM2. |
 
-Use **Administrator Guide → Introduction → System architecture** to identify the shared application resources and the services to provision separately on each VM.
+Use **Administrator Guide → Introduction → System architecture** to identify shared and node-local services. For syslog deployments, trace the AP-to-collector connection and the separate collector-to-Loki path before assigning ports and firewall rules.
 
 For new hosts, complete the [VM and cluster preparation procedure](admin-guide/docs/getting-started.md) before cloning. If both nodes have passed its readiness checks, begin at **step 2**. At step 3 set `DATA` and `BACKUP_DIR` to the prepared paths. For a precommissioned HA pair, continue step 6A at **Prepare the application**.
 
@@ -615,3 +615,17 @@ During dashboard acceptance, open **How to Use the System → Use Grafana** in t
 | Upgrade or rollback | Record the release, schema checksums and image versions. Back up before schema/storage changes; upgrade standby first. Restore a compatible snapshot if an on-disk format has changed. Follow the [operations runbook](deploy/RUNBOOK.md). |
 
 Sign off after operators can log in through the floating address after a cluster move (or both node addresses for manual deployment), identify a real school/AP, verify enabled measurements on both replicas, receive a test alert, restore a backup, and perform a fenced promotion. Record any dashboard sections awaiting source permissions or schemas.
+
+## VirtualBox laptop appliance (unreleased)
+
+Use the unsigned Ubuntu Minimal 24.04 amd64 OVA with the Windows deployment profile. The lab runs the collector, emulator, Grafana and first metrics replica on VM1 and the second metrics replica on VM2. The Windows laptop profile uses one virtual CPU per guest. Allow 4 GiB RAM for VM1, 1.25 GiB for VM2 and a dynamically allocated 20 GiB disk per guest. Connect Windows to a trusted Wi-Fi LAN that allows bridged clients to obtain DHCP leases and communicate with the laptop.
+
+Double-click **Deploy CXOP Pair.cmd** beside the OVA to start both guests and print their management URLs. For a different interface or VM name prefix, use the PowerShell equivalent from the project root. Both guests receive fresh MAC addresses. Adapter 1 bridges to Wi-Fi and adapter 2 connects only to the pair's private VirtualBox network.
+
+```powershell
+.\deploy\virtualbox\deploy-pair.ps1 -Image .\artifacts\virtualbox\CXOP-Laptop-unsigned.ova -Interface 'Wi-Fi'
+```
+
+Open the two HTTPS URLs printed by the deployment profile. Each appliance generates its own self-signed certificate. Sign in with the supplied lab portal administrator credentials. On VM2 select **VM2 · Metrics replica**, enter the initial Grafana credential requested by the wizard and commission the node. On VM1 select **VM1 · Collector and Grafana**, choose compatible private addresses and retention, and set the Grafana administrator password. Import the bundled workspace or upload the provided emulator manifest on VM1. Choose **Open Schools in Grafana**, log in with the Grafana credential, and choose an emulator school.
+
+To build a fresh unsigned image, use Windows PowerShell, VirtualBox, Node/npm, Docker Desktop with Ubuntu WSL integration, and Ubuntu WSL with qemu-img, gdisk, cloud-guest-utils, the Ubuntu cloud image signing keyring, and ext4 tools. Make the image versions from compose.emulator.yaml available to the WSL Docker daemon. Run `.\deploy\virtualbox\build.ps1` from the project root. The builder verifies Ubuntu's signed checksum, stages application files and cached containers, and creates the OVA and SHA-256 file under artifacts/virtualbox. Use a fresh output directory for a subsequent build.

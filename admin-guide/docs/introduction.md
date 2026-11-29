@@ -9,11 +9,11 @@ Grafana for Aruba Streaming API collects access-point inventory, measurements an
 
 ## System architecture
 
-![Two-node HA architecture. One active collector group writes to both VictoriaMetrics replicas. Grafana reads through HAProxy. Each VM runs its own guide and backup timer.](pathname:///img/system-architecture.png)
+![Build 05 HA architecture. The active workspace collector admits syslog only from a uniquely discovered AP, queues it in SQLite and sends it to Loki for Grafana. Metrics go to both VictoriaMetrics replicas. Each VM backs up independently.](pathname:///img/system-architecture.png)
 
 [Open the full-resolution architecture diagram (PNG)](pathname:///img/system-architecture.png)
 
-In automatic HA mode, the active collectors initiate REST and WSS connections to Aruba Central. They write metrics to both nodes through mutually authenticated gateways. Grafana queries through its local HAProxy endpoint, which prefers VM1 and uses VM2 when VM1 is unavailable. The optional Loki connection carries event writes from collectors and event queries from Grafana.
+In automatic HA mode, the active collectors initiate REST and WSS connections to Aruba Central. They write metrics to both nodes through mutually authenticated gateways. Grafana queries through its local HAProxy endpoint, which prefers VM1 and uses VM2 when VM1 is unavailable. For AP syslog, the collector matches the direct sender IPv4 address against discovery in the receiving workspace. It drops unknown, stale or ambiguous matches before writing to disk. Accepted messages enter the SQLite outbox for delivery to external Loki. Grafana queries Loki when an operator opens **AP → Logs → AP syslog**. [Configure syslog and certificates](runbooks/installation.md#receive-syslog-from-discovered-aps)
 
 After fencing a failed owner, Pacemaker can move the floating IP, shared filesystem, Grafana and collectors to the surviving node. Pending writes for an unavailable replica stay in the SQLite outbox for retry. Each node retains its own metrics disk and local backup destination.
 

@@ -12,7 +12,7 @@ Use these procedures on a commissioned production pair. Run commands from `/opt/
 
 For initial setup, follow [Deployment](Deploy.md). When diagnosing access or scrape failures, check the relevant source, destination and port against the [firewall matrix](admin-guide/docs/firewall-ports.md).
 
-The **System architecture** diagram in the guide's Introduction shows the collector write paths and Grafana query path. During failover, check the cluster owner and each node-local replica separately.
+The **System architecture** diagram in the guide's Introduction shows syslog admission and Loki delivery alongside the independent metric replicas. For a blank AP log panel, trace the sender address, workspace outbox and Loki query in that order. During failover, check the cluster owner and each node-local replica separately.
 
 For panel definitions and investigation examples, open **Administrator Guide → How to Use the System → Use Grafana**. When recording an incident, include the workspace, school, AP identifier, dashboard time range and the relevant series labels.
 
@@ -265,3 +265,9 @@ done
 ```
 
 If issuance failed, check the DNS token, public TXT propagation and outbound connectivity. If issuance succeeded but a listener serves an older certificate, run `systemctl start cxop-browser-tls.service`, inspect its journal, and allow a minute for Grafana. Check that the guide has the directory mount and Grafana has the watcher from the current release. After failover compare Grafana with the new owner's lineage. To return to private PKI, stop and disable `cxop-browser-tls.timer`, wait for any active publisher to finish, replace both managed links with regular PKI files and restore the Grafana read ACL. Validate and reload nginx. Retire the dedicated lineage with `certbot delete --cert-name cxop-browser` after verifying both endpoints.
+
+## VirtualBox laptop acceptance
+
+Discover the current bridged addresses from Windows with `.\deploy\virtualbox\discover.ps1`. Open the corresponding HTTPS portal on port 9443. **Management network** sets DHCP or a static management address. Confirm the new address within two minutes to retain it. Change replication addresses on both nodes to keep the peer routes consistent. The portal administrator can change the portal password independently on each node.
+
+On VM1 open **Schools** in Grafana on HTTPS port 3000. Select the emulator workspace and one school. Verify a nonzero AP count, open an AP, and check for recent stream samples. In Grafana Explore, query `count(cxop_inventory_ap_info{workspace="emulator"})` and `count(ap_demo_reported_up{workspace="emulator"})`. The first verifies discovery and the second verifies streamed measurements. The portal's import action recreates the local emulator services and retains their persistent volumes.

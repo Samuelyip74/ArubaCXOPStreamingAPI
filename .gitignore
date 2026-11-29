@@ -3,6 +3,7 @@
 .env.*
 *.env
 *.env.local
+artifacts
 !.env.example
 !*.env.example
 !/config/production/grafana/server.env
@@ -66,3 +67,4 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+/artifacts/virtualbox/

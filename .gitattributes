@@ -1,1 +1,2 @@
 emulator/init.sh text eol=lf
+deploy/virtualbox/*.sh text eol=lf

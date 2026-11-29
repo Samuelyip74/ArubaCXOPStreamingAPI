@@ -1,0 +1,15 @@
+[Unit]
+Description=CXOP appliance management
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+[Service]
+WorkingDirectory=/opt/cxop
+StateDirectory=cxop
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/cxop/portal/server.py
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+

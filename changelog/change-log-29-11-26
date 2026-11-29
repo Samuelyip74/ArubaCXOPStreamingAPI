@@ -35,3 +35,7 @@ Reformatted production release notes into New features and Known issues, retaine
 Added opt-in workspace UDP syslog reception, discovery-gated source IP matching, bounded persistent Loki delivery and a Logs section on the production AP dashboard. Documented deployment, operating limits and verification.
 
 Version 1.0.0 build 05 adds TLS 1.2+ syslog with octet-counted framing, optional client certificates, per-workspace port settings, shared discovery gating and TLS emulator heartbeats visible through Grafana. Updated deployment, runtime, firewall, operator and contributor instructions.
+
+Updated the system architecture diagram for build 05 to show direct TLS and UDP syslog, AP discovery checks, SQLite buffering and the Grafana query path to Loki.
+Added an unreleased unsigned Ubuntu Minimal VirtualBox laptop image, Windows bridged-pair deployment and discovery, an authenticated React commissioning portal, emulator workspace import and Grafana verification.
+Verified the one-vCPU laptop profile on two Wi-Fi-bridged guests. Both wizards completed, the authenticated portal imported the emulator manifest, and the Grafana Schools dashboard displayed live measurements for the 12-AP inventory.
