@@ -11,6 +11,7 @@ Use the following rules to commission a two-node production deployment. Ports ar
 | Operator network | Grafana node address in manual mode, floating service address in HA | TCP 3000, HTTPS | Grafana login, dashboards and Explore. Use `GRAFANA_PORT` if changed. |
 | Operator network | Each VM's management-facing address | TCP 8444, HTTPS | Installed administrator manual. Use `DOCS_PORT` if changed. |
 | Workloads on VM1 and VM2 | Both nodes' gateways, including the local node; HA collector scrape target at the service address | TCP 8443, mutual TLS | Replicated writes, queries and monitoring. Permit connections initiated from either node. |
+| Workspace AP management subnet | Floating IPv4 service address (HA) or active VM (manual) | TCP for TLS (for example 6514), optional UDP (for example 5514) | Optional direct AP syslog. Preserve source IPv4 and restrict ingress to the matching AP network. |
 | Authorized administration host or bastion | Management address of each VM | TCP 22 by default, SSH | Remote shell access, when enabled. Use the SSH port configured by the site. |
 
 `BIND_IP` controls the host interfaces on which Compose publishes the application ports. An HA deployment uses `0.0.0.0` to accept traffic at the floating address. Limit permitted source networks independently of this binding.

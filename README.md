@@ -1,6 +1,6 @@
 # Grafana for Aruba Streaming API
 
-**Current release:** [Version 1.0.0 build 04](release-note/2026-11-29-1.0.0-build-04.md).
+**Current release:** [Version 1.0.0 build 05](release-note/2026-11-29-1.0.0-build-05.md).
 
 This release provides the collector, data stores, gateways, dashboards and deployment tools for a two-node Aruba telemetry installation. Production deployment and local simulation use separate Compose projects.
 
@@ -211,3 +211,5 @@ For a CX-OP appliance and multiple Central cloud workspaces, use the [multi-work
 
 
 Grafana and the administrator guide support optional Let's Encrypt certificates on both nodes. Follow [automatic browser certificate installation](Deploy.md#automatic-browser-certificates) for DNS validation, unattended renewal and upgrade steps.
+
+In the local emulator, open **Schools → School-001 → F01-R01-AP00001 → Logs → AP syslog** to see a TLS heartbeat from DEMO-00001. The simulator shares one network identity, so only that AP sends syslog. Run `docker compose -f compose.emulator.yaml exec -T emulator python /demo/check.py` to verify the provisioned Grafana query. Production workspaces can enable TLS, mutual TLS and legacy UDP independently. [Syslog installation](Deploy.md#receive-syslog-from-discovered-aps)

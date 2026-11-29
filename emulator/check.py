@@ -12,6 +12,25 @@ def fetch(url: str) -> dict:
         return json.load(response)
 
 
+def verify_syslog(dashboard):
+    from cxop.schema import serial_alias
+
+    template = next(p for p in dashboard["panels"] if p["title"] == "AP syslog")["targets"][0]["expr"]
+    end = time.time_ns()
+    for serial in ("DEMO-00001", "DEMO-00002"):
+        # Hold school and workspace constant so the negative check tests the AP filter.
+        expr = template.replace("$workspace", "emulator").replace("$site", "1").replace("$name", serial_alias(serial))
+        args = urlencode({"query": expr, "start": end - 120_000_000_000, "end": end})
+        rows = fetch("http://grafana:3000/api/datasources/proxy/uid/cxop-alerts"
+                     f"/loki/api/v1/query_range?{args}")["data"]["result"]
+        messages = [line for stream in rows for _, line in stream["values"]]
+        if serial == "DEMO-00001":
+            if not any("tls info" in line and "Simulated AP heartbeat" in line for line in messages):
+                raise ValueError("waiting for TLS syslog from the discovered emulator AP")
+        elif messages:
+            raise ValueError("syslog escaped AP selection")
+
+
 def check() -> None:
     dashboards = []
     for uid, title in (("cxop-simulator", "AP"),
@@ -24,6 +43,7 @@ def check() -> None:
     if not any(p["title"] == "AP status and last report" for p in dashboards[-1]["panels"]):
         raise ValueError("waiting for the school status table")
     dashboard = dashboards[0]
+    verify_syslog(dashboard)
     site_query = next((v.get("query") for v in dashboard.get("templating", {}).get("list", [])
                        if v["name"] == "site"), None)
     if site_query != 'query_result(max by(site,site_id) (cxop_inventory_ap_info{workspace="$workspace"}))':
@@ -50,6 +70,8 @@ def check() -> None:
             for panel in page["panels"]:
                 for target in panel.get("targets", []):
                     expr = target["expr"].replace("$workspace", "emulator").replace("$site", labels["site_id"]).replace("$name", labels["ap"]).replace("$schedule", "0")
+                    if panel["title"] == "AP syslog":
+                        continue  # Checked through the Grafana Loki proxy for two explicit AP selections.
                     if target.get("datasource", {}).get("type") == "loki":
                         if "grafana" in host:
                             end = time.time_ns()

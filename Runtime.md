@@ -1,6 +1,6 @@
 # Grafana for Aruba Streaming API runtime operations
 
-Release baseline: [Version 1.0.0 build 04](release-note/2026-11-29-1.0.0-build-04.md).
+Release baseline: [Version 1.0.0 build 05](release-note/2026-11-29-1.0.0-build-05.md).
 
 Use these procedures on a commissioned production pair. Run commands from `/opt/cxop` in Bash with permission to administer Docker and the installed files. Examples assume `SITE=./site`, `DATA=./data` and the Linux Compose file list `compose.yaml:.workspace-build/compose.json`. Substitute the installed paths when they differ.
 
@@ -22,7 +22,7 @@ Browse to `https://<node-DNS>:8444/` on the operator network. Substitute `DOCS_P
 
 If the page is unavailable, run `docker compose ps --all admin-guide` and check the service logs. An nginx certificate-loading error can mean `SITE/grafana/server.crt` or `server.key` is a directory. On a production host, verify both paths resolve to readable PEM files for the installed node, then recreate the guide with `docker compose up -d --force-recreate --no-deps admin-guide`. On a workstation using the [local overlay](Deploy.md#10-operate-and-hand-over), open `http://127.0.0.1:8444/` on the same machine. Substitute the configured `DOCS_PORT` in either URL.
 
-Use the **Getting Started** readiness record to verify a replacement VM's physical IP, persistent disk mounts and node identity. The cluster creation and SBD initialization steps apply only to a new deployment; rejoin an existing pair through its recovery procedure. Use **Component References / Installed procedures** for the full procedures shipped with the running release. To review an upgrade, open **Production Release Notes**, then **Change Log** for its dated entries. If a newly checked-out entry is missing, rebuild the guide on each node and refresh the page.
+Use the **Getting Started** readiness record to verify a replacement VM's physical IP, persistent disk mounts and node identity. The cluster creation and SBD initialization steps apply only to a new deployment; rejoin an existing pair through its recovery procedure. Use **Component References / Installed procedures** for the full procedures shipped with the running release. To review an upgrade, open the target build under **Production Release Notes**. Read **New features** for operational changes and **Known issues** for affected configurations and workarounds. Use **Change Log** for the dated entries. If a newly checked-out entry is missing, rebuild the guide on each node and refresh the page.
 
 ## Apply a new build or release
 
@@ -66,6 +66,22 @@ In Grafana **Explore → CX-OP**, check `sum by(workspace)(cxop_active)`. Expect
 For a **Pacemaker full-pair shutdown**, stop both backup timers and wait for active backups to finish. Record pending writes. Disable the group once with `pcs resource disable cxop-service --wait=300`, verify the shared mount and IP are released, then run `pcs cluster stop --all`. Stop Compose on each VM before powering it off. After boot, verify storage mounts and run `docker compose up -d --wait storage gateway admin-guide` on both. Start the cluster if stopped, enable the service group once, verify exclusive ownership, and resume the backup timers.
 
 **Manual deployment.** To stop the whole installation, demote the active host as described under [failover](#failover-and-failback). Keep both storage instances and writers running until `cxop_pending_samples` reaches zero for reachable destinations. Record outstanding counts for any unavailable replica. Once any running backup finishes, run `systemctl stop cxop-backup.timer` and `docker compose stop` on both hosts. To resume, start both in standby with `docker compose up -d`, verify scrapes, activate one host, and run `systemctl start cxop-backup.timer` on each. Keep persistent volumes, outboxes and bind-mounted data in place.
+
+## Verify AP syslog
+
+On the active host, run `docker compose port --protocol tcp collector 6514` for TLS or `docker compose port --protocol udp collector 5514` for UDP. Substitute the workspace service name. In HA, use the floating service DNS name. In manual mode use the active node and update the destination after promotion.
+
+Verify the TLS chain and DNS name from the AP network using the AP's trust bundle. Substitute the site's actual DNS name and port. For mutual TLS also supply `-cert client-chain.pem -key client.key` using an authorized test identity. A successful handshake verifies transport trust. Log admission additionally checks the peer's IP against discovery.
+
+```bash
+openssl s_client -connect telemetry.example.com:6514 -servername telemetry.example.com \
+  -verify_hostname telemetry.example.com -verify_return_error -CAfile issuing-ca.pem </dev/null
+```
+
+1. Generate a recognizable event on a discovered AP that forwards syslog. In **Grafana → Schools**, select its workspace and school, click its name and expand **Logs → AP syslog**. Set the time range around receipt. Read severity, facility number, observed sender and message. The panel shows up to 1,000 newest matching entries.
+2. In **Explore → CX-OP**, query `cxop_syslog_tls_messages_total` for TLS messages or `cxop_syslog_datagrams_total` for UDP on the active collector. The `queued` count means accepted for delivery. The `unmatched` count includes unknown and ambiguous source addresses. A test message from an unregistered host must increment this counter without appearing in Loki. `invalid` covers malformed priority, empty or oversized messages from matched senders. `queue_full` indicates insufficient outbox capacity. Counters appear after the first occurrence of each outcome.
+3. If no datagrams arrive, check AP forwarding, configured transport and port, TLS trust, octet-counted framing, source-preserving routing and firewall rules. When `unmatched` rises, verify workspace, current AP management address and discovery freshness. Membership comes from the latest complete inventory, which must be less than 48 hours old. APInfo-derived addresses expire after 24 hours. An AP absent from the latest snapshot is ineligible even while its dashboard inventory row is retained.
+4. If `queued` rises but the panel is empty, inspect the collector logs for `syslog_write_retry`, check the Loki write credentials and Grafana's **CXOP alerts** query data source. In Explore, use `{source="cxop_syslog",workspace="YOUR_WORKSPACE"} | json | ap = "YOUR_AP_ID"`. Loki controls delivered log retention and backup. During an outage the separate persistent syslog queue retries delivery up to the local capacity limit.
 
 ## Grafana password rotation
 

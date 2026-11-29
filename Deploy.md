@@ -1,6 +1,6 @@
 # Deploy Grafana for Aruba Streaming API
 
-This procedure applies to [Version 1.0.0 build 04](release-note/2026-11-29-1.0.0-build-04.md). Existing installations upgrading from build 03 should follow the application upgrade path.
+This procedure applies to [Version 1.0.0 build 05](release-note/2026-11-29-1.0.0-build-05.md). Before deploying, review **New features** and **Known issues** in the target release note. Existing installations upgrading from build 04 should follow the application upgrade path.
 
 Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetrics replica, a gateway and an independent backup timer. Select one application ownership model before starting.
 
@@ -346,6 +346,26 @@ The last command should print nothing. Keep credential values out of the templat
 ### Daily REST inventory
 
 The active collector performs a complete paginated discovery, then refreshes daily. It associates the reported device name and site with a stable AP identifier. New devices, renames and moves appear after a successful refresh. An AP omitted from a complete roster is retained for a 30-day grace period, extended by subsequent accepted AP data. The measurement poller waits for the first successful inventory. Enable `ethernet` in `rest_metrics` if you need REST port identity and uplink diagnostics; measure quota and sweep duration before enabling per-port polling across 20,000 APs.
+
+### Receive syslog from discovered APs
+
+Enable Loki ingestion and queries as described in step 3. Add `"syslog_tls_port": 6514` to the existing workspace entry in `site/workspaces.json` on both VMs. Each enabled workspace needs its own available host TCP port. The listener runs only on the active collector. To also accept legacy UDP, set `syslog_udp_port` separately (for example 5514). Omitting a setting disables that transport.
+
+1. On each VM, obtain a PEM server certificate chain and matching unencrypted key for the **DNS name configured on the APs**. For HA include the floating service DNS name on both nodes' certificates. For manual promotion provision the names used after promotion. Install these files into the workspace capture directory, replacing these example paths and workspace ID.
+
+   ```bash
+   cap=site/workspaces/YOUR_WORKSPACE/capture
+   install -m 0644 /secure/staging/server-chain.pem "$cap/syslog.crt"
+   install -m 0600 /secure/staging/server-key.pem "$cap/syslog.key"
+   setfacl -m u:10001:rx "$cap"
+   setfacl -m u:10001:r "$cap/syslog.crt" "$cap/syslog.key"
+   ```
+
+2. Install the issuing CA on the AP and enable certificate and hostname verification. For **mutual TLS**, provision each AP with its client certificate and key, and install the trusted client CA bundle as `$cap/syslog-client-ca.crt` with read permission for UID 10001. Presence of this file makes client certificates mandatory for that workspace. With server authentication alone, discovery and the network source address identify the AP.
+3. Configure the AP to send **syslog over TLS/TCP** to the chosen DNS name and workspace port. Use RFC 5425 octet-counted framing and TLS 1.2 or later. Allow traffic only from the workspace's AP management network. Preserve direct source IPv4 addresses across the network. Shared NAT and syslog relays cannot identify individual APs reliably. UDP traffic uses its own ingress rule and does not authenticate or encrypt messages. [RFC 5425](https://www.rfc-editor.org/rfc/rfc5425)
+4. Render and deploy using step 6A or 6B. Existing installations should follow [Upgrade an Installed System](admin-guide/docs/upgrades.md) to build the new collector and apply the port mapping. After rotating any syslog certificate, key or client CA, restart the collector using the deployment's service-control procedure. The browser certificate publisher manages Grafana and the guide separately.
+
+The collector admits a message only if its network source IPv4 address matches exactly one AP in that workspace's latest complete REST inventory. It learns addresses from the REST AP record or a recent APInfo report for a rostered AP. After upgrading, allow the next successful inventory poll or an eligible APInfo report to populate address mappings. Payload hostnames and serial numbers cannot register devices. Accepted messages are buffered in the workspace outbox and sent to Loki. In Grafana, open **Schools → AP name → Logs → AP syslog** to verify a message from a discovered AP. [Runtime checks](Runtime.md#verify-ap-syslog)
 
 ## 6A. Deploy the automatic two-node cluster
 

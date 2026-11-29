@@ -15,7 +15,7 @@ def endpoint(value: str) -> str:
 def workspace_environment(source: dict) -> dict[str, str]:
     if set(source) - {"id", "inventory_url", "token_endpoint", "client_auth", "stream_enabled",
                       "private_ca", "stream_base_url", "client_id_file", "client_secret_file", "simulation",
-                      "rest_metrics", "rest_poll_seconds"}:
+                      "rest_metrics", "rest_poll_seconds", "syslog_udp_port", "syslog_tls_port"}:
         raise ValueError("unknown workspace setting")
     scope = workspace_id(source["id"])
     stream = source.get("stream_enabled", False)
@@ -23,6 +23,11 @@ def workspace_environment(source: dict) -> dict[str, str]:
     method = source.get("client_auth", "client_secret_post")
     if type(stream) != bool or type(private_ca) != bool or method not in {"client_secret_post", "client_secret_basic"}:
         raise ValueError("invalid workspace settings")
+    for setting in ("syslog_udp_port", "syslog_tls_port"):
+        if setting in source:
+            port = source[setting]
+            if type(port) != int or not 1 <= port <= 65535:
+                raise ValueError(f"{setting} must be a port in 1..65535")
     token = source.get("token_endpoint")
     sources = source.get("rest_metrics", [])
     seconds = source.get("rest_poll_seconds", 300)

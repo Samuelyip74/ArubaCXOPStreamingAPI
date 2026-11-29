@@ -98,6 +98,8 @@ Existing full directories under `BACKUP_DIR/sets/YYYY-MM-DD/` remain valid input
 
 The first upload in the new `chains/` namespace starts a full. An explicitly empty `BACKUP_S3_URI` selects local-only mode. When that variable is absent, the service still accepts the previous S3 `BACKUP_ROOT`. Older database-only local sets directly beneath `BACKUP_DIR` age out under the local retention setting. Older S3 date prefixes remain available under their original names and need their original retention policy. For those legacy sets, use the pinned vmrestore image with the completed old directory or S3 date prefix as its source and an empty storage destination. Recover their configuration from your previous configuration backup.
 
+Delivered AP syslog records reside in external Loki and follow its retention and backup policy. The collector buffers pending accepted syslog batches in the workspace outbox before delivery.
+
 ## Recover browser TLS on a replacement node
 
 Full local ZIPs and S3 full snapshots contain the active browser chain and private key as files in the site configuration. Protect each full copy as a credential. Restore the node's matching configuration and verify certificate names and expiry before serving traffic. Database deltas do not rotate certificates. Certbot accounts, renewal settings, DNS API credentials and host timers live outside the project backup. On a rebuilt VM, recover those from the host secret store or repeat [automatic browser certificate installation](Deploy.md#automatic-browser-certificates) to reissue and enable both timers. Verify the served chain after recovery.

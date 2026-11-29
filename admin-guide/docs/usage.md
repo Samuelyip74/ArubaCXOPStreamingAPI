@@ -207,6 +207,10 @@ Confirm the workspace, school, AP and time range at the top. Expand the row for 
 | Cellular SINR (reported value) | Device-reported signal-to-interference-plus-noise ratio. Compare the trend with cellular signal and traffic. Confirm the modem's reporting scale before comparing devices. |
 
 
+### Logs
+
+Expand **Logs → AP syslog** on the AP dashboard. Build 05's local emulator sends a certificate-verified TLS heartbeat for the first simulated AP (DEMO-00001). Select the workspace, school, AP and time range around the incident. Each line shows the collector receipt time, transport (tls or udp), severity, numeric facility, sender IPv4 address and the device's message. Compare messages with radio resets or uplink errors at the same time. The panel shows up to 1,000 recent matching messages. Narrow the time range to examine older entries. If the panel is empty, check that the workspace listener is enabled, the source IP belongs to the discovered AP and Loki is receiving data. [Verify AP syslog](runbooks/Runtime.md#verify-ap-syslog)
+
 ## Deployed AP inventory and Access points dashboards
 
 **Deployed AP inventory → Managed APs at the selected school** lists REST-discovered devices with School, Site ID, Device name and AP identifier. In a multi-workspace installation select the workspace first. Use the identifier to distinguish devices with similar names. Presence in this table establishes inventory membership. For current status, open **Schools → Complete AP inventory** and check the timestamp.

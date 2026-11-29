@@ -2237,6 +2237,53 @@
           "showLegend": true
         }
       }
+    },
+    {
+      "id": 500,
+      "title": "Logs",
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "targets": [],
+      "gridPos": {
+        "x": 0,
+        "y": 195,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 501,
+      "type": "logs",
+      "title": "AP syslog",
+      "description": "Messages admitted by source IP for the selected workspace, school and AP. Time is the collector receipt time. Newest 1,000 in the selected interval.",
+      "datasource": {
+        "type": "loki",
+        "uid": "cxop-alerts"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "cxop-alerts"
+          },
+          "expr": "{source=\"cxop_syslog\",workspace=\"$workspace\"} | json | ap = \"$name\" | site_id = \"$site\" | line_format \"{{.transport}} {{.severity}} facility={{.facility}} {{.sender}} {{.message}}\"",
+          "queryType": "range",
+          "maxLines": 1000
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 196,
+        "w": 24,
+        "h": 10
+      },
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true
+      }
     }
   ],
   "templating": {

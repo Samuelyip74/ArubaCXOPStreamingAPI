@@ -50,6 +50,10 @@ class Outbox:
                     missing_since INTEGER, last_sample INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS ap_freshness(ap TEXT, source TEXT, reported_ms INTEGER, PRIMARY KEY(ap,source));
                 CREATE TABLE IF NOT EXISTS ap_rest_status(ap TEXT PRIMARY KEY, online INTEGER, reported_ms INTEGER);
+                CREATE TABLE IF NOT EXISTS syslog_peers(
+                    ap TEXT PRIMARY KEY, ip TEXT, observed_ms INTEGER, source TEXT);
+                CREATE INDEX IF NOT EXISTS syslog_peers_by_ip ON syslog_peers(ip);
+                CREATE TABLE IF NOT EXISTS syslog_queue(id INTEGER PRIMARY KEY, body BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS inventory_poll(id INTEGER PRIMARY KEY, synced INTEGER);
             """)
             self.db.executemany("INSERT OR IGNORE INTO cursors VALUES (?,0,0)",
@@ -61,6 +65,13 @@ class Outbox:
             raise Full()
         with self.db:
             self.db.execute("INSERT INTO alert_queue(body) VALUES (?)", (body,))
+
+    def next_syslog(self):
+        return self.db.execute("SELECT id,body FROM syslog_queue ORDER BY id LIMIT 1").fetchone()
+
+    def ack_syslog(self, item):
+        with self.db:
+            self.db.execute("DELETE FROM syslog_queue WHERE id=?", (item,))
 
     def next_ap_detail(self):
         return self.db.execute("SELECT id,body FROM ap_detail_queue ORDER BY id LIMIT 1").fetchone()
@@ -123,6 +134,9 @@ class Outbox:
             with self.db:
                 if ap_reports:
                     from .ap_reporting import queue_reports
+                    for _, ap, report in ap_reports:
+                        if report.kind == "APInfo" and "ip_v4" in report.fields:
+                            self._set_syslog_peer(ap, report.fields["ip_v4"], report.stamp, "stream")
                     queue_reports(self.db, ap_reports)
                 if radios:
                     self.db.executemany("INSERT OR REPLACE INTO radio_info VALUES (?,?,?,?,?,?,?,?,?)",
@@ -191,7 +205,8 @@ class Outbox:
         return (row[0] if row else 0,
                 self.db.execute("SELECT ap,site_id,site,name FROM managed_aps").fetchall())
 
-    def reconcile(self, devices: dict[str, tuple[str, str, str]], now: int, grace: int) -> None:
+    def reconcile(self, devices: dict[str, tuple[str, str, str]], now: int, grace: int,
+                  addresses: set[tuple[str, str]] | None = None) -> None:
         with self.db:
             self.db.execute("UPDATE managed_aps SET missing_since=coalesce(missing_since,?)", (now,))
             self.db.executemany("""
@@ -204,4 +219,15 @@ class Outbox:
             self.db.execute("DELETE FROM ap_rest_status WHERE ap NOT IN (SELECT ap FROM managed_aps)")
             if self.db.execute("SELECT count(*) FROM managed_aps").fetchone()[0] > 30000:
                 raise ValueError("inventory capacity")
+            self.db.execute("""DELETE FROM syslog_peers WHERE source='rest' OR ap NOT IN
+                (SELECT ap FROM managed_aps WHERE missing_since IS NULL)""")
+            for ip, ap in addresses or ():
+                self._set_syslog_peer(ap, ip, now * 1000, "rest")
             self.db.execute("INSERT OR REPLACE INTO inventory_poll VALUES (1,?)", (now,))
+
+    def _set_syslog_peer(self, ap, ip, observed_ms, source):
+        self.db.execute("""INSERT INTO syslog_peers
+            SELECT ap,?,?,? FROM managed_aps WHERE ap=? AND missing_since IS NULL
+            ON CONFLICT(ap) DO UPDATE SET ip=excluded.ip, observed_ms=excluded.observed_ms,
+                source=excluded.source WHERE excluded.observed_ms >= observed_ms""",
+                        (ip, observed_ms, source, ap))

@@ -42,6 +42,7 @@ services:
       emulator: {condition: service_healthy}
       gateway: {condition: service_started}
     environment:
+      CXOP_SYSLOG_TLS_ENABLED: 'true'
       CXOP_LOKI_PUSH_URL: http://loki:3100/loki/api/v1/push
       ROLE: active
       VM1_HOST: vm1

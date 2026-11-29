@@ -29,3 +29,9 @@ Added a production system architecture PNG to the administrator guide Introducti
 Added an administrator upgrade chapter for guide-only builds and production releases, with manual and Pacemaker deployment steps, backup verification, acceptance and rollback.
 
 Released version 1.0.0 build 04. Published the consolidated production release note, aligned the collector package version and administrator guide, and included the browser TLS, backup and operational documentation updates since build 03.
+
+Reformatted production release notes into New features and Known issues, retained upgrade guidance, and documented the format for future releases.
+
+Added opt-in workspace UDP syslog reception, discovery-gated source IP matching, bounded persistent Loki delivery and a Logs section on the production AP dashboard. Documented deployment, operating limits and verification.
+
+Version 1.0.0 build 05 adds TLS 1.2+ syslog with octet-counted framing, optional client certificates, per-workspace port settings, shared discovery gating and TLS emulator heartbeats visible through Grafana. Updated deployment, runtime, firewall, operator and contributor instructions.

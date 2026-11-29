@@ -1,5 +1,6 @@
 """Daily complete-snapshot AP inventory, owned by the active collector."""
 import asyncio
+from ipaddress import IPv4Address
 import json
 from .radio import DETAILS
 import os
@@ -30,7 +31,8 @@ def label(value: str | None, fallback: str) -> str:
     return value
 
 
-async def snapshot(fetch: Callable[[str], Awaitable[dict]], aliases: dict[str, str] | None) -> dict:
+async def snapshot(fetch: Callable[[str], Awaitable[dict]], aliases: dict[str, str] | None,
+                   addresses: set[tuple[str, str]] | None = None) -> dict:
     devices = {}
     serials = set()
     async for item in cursor_items(fetch, max_items=30000):
@@ -40,6 +42,17 @@ async def snapshot(fetch: Callable[[str], Awaitable[dict]], aliases: dict[str, s
             raise ValueError("duplicate inventory serial")
         serials.add(serial)
         ap = hashed if aliases is None else aliases.get(serial, hashed)
+        if addresses is not None:
+            for key in ("ipv4", "ipv4Address", "ipAddress"):
+                value = item.get(key)
+                if isinstance(value, str):
+                    try:
+                        address = IPv4Address(value)
+                    except ValueError:
+                        continue
+                    if not address.is_unspecified and not address.is_multicast:
+                        addresses.add((str(address), ap))
+                        break
         site_id = label(item["siteId"], "unassigned")
         devices[ap] = (site_id, label(item["siteName"], site_id), label(item["deviceName"], ap))
     return devices
@@ -108,8 +121,9 @@ async def refresh_inventory(view: Export, store, db, fetch, aliases) -> None:
     while True:
         await asyncio.sleep(max(0, min(DAY, synced + DAY - time.time())))
         try:
-            devices = await snapshot(fetch, aliases)
-            await store.call(db.reconcile, devices, int(time.time()), 30 * DAY)
+            addresses = set()
+            devices = await snapshot(fetch, aliases, addresses)
+            await store.call(db.reconcile, devices, int(time.time()), 30 * DAY, addresses)
             synced, view.rows = await store.call(db.inventory_state)
             last_success.set(synced)
         except Exception:

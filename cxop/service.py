@@ -344,6 +344,10 @@ async def main() -> None:
     stream_enabled = os.getenv("CXOP_STREAM_ENABLED", "true")
     if stream_enabled not in {"true", "false"}:
         raise ValueError("invalid streaming mode")
+    syslog_enabled = os.getenv("CXOP_SYSLOG_ENABLED") == "true"
+    syslog_tls = os.getenv("CXOP_SYSLOG_TLS_ENABLED") == "true"
+    if (syslog_enabled or syslog_tls) and not (inventory_url and os.getenv("CXOP_LOKI_PUSH_URL")):
+        raise ValueError("syslog requires discovery and CXOP_LOKI_PUSH_URL")
     max_frames = int(os.getenv("COMMIT_MAX_FRAMES", "64"))
     wait_ms = int(os.getenv("COMMIT_WAIT_MS", "10"))
     if not 1 <= max_frames <= 256 or not 1 <= wait_ms <= 1000:
@@ -369,10 +373,18 @@ async def main() -> None:
             workers = [group.create_task(deliver(t, u, tls, store, db)) for t, u in urls.items()]
             if url := os.getenv("CXOP_LOKI_PUSH_URL"):
                 workers.append(group.create_task(alerts.deliver(url, store, db)))
-                workers.append(group.create_task(alerts.deliver(url, store, db, client_detail=True)))
-                workers.append(group.create_task(alerts.deliver(url, store, db, ap_detail=True)))
+                workers.append(group.create_task(alerts.deliver(url, store, db, kind="client_detail")))
+                workers.append(group.create_task(alerts.deliver(url, store, db, kind="ap_detail")))
+                if syslog_enabled or syslog_tls or await store.call(db.next_syslog):
+                    workers.append(group.create_task(alerts.deliver(url, store, db, kind="syslog")))
             workers.append(group.create_task(monitor(store, db, Path("/status/backup.success"))))
             if role == "active":
+                if syslog_tls:
+                    from .syslog import receive_tls
+                    workers.append(group.create_task(receive_tls(store, db, os.environ["CXOP_WORKSPACE"], config)))
+                if syslog_enabled:
+                    from .syslog import receive
+                    workers.append(group.create_task(receive(store, db, os.environ["CXOP_WORKSPACE"])))
                 workers.append(group.create_task(run_sources(config, inventory_url, stream_enabled == "true",
                                                              store, db, max_frames, wait_ms / 1000)))
             await stop.wait()

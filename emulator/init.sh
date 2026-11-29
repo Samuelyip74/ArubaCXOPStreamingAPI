@@ -2,6 +2,7 @@
 set -eu
 umask 077
 mkdir -p /config/plugins/v3044
+touch /config/capture.json
 if [ ! -s /keys/server.pem ]; then
   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=emulator \
     -addext 'subjectAltName=DNS:emulator,DNS:vm1,DNS:vm2' \
@@ -15,6 +16,11 @@ if [ ! -s /pki/client.pem ]; then
   cat /pki/client.key /keys/client.crt > /pki/client.pem.tmp
   mv /pki/client.pem.tmp /pki/client.pem
 fi
+if [ ! -s /config/syslog.crt ] || [ ! -s /config/syslog.key ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=collector \
+    -addext 'subjectAltName=DNS:collector' -keyout /config/syslog.key -out /config/syslog.crt
+fi
+cp /config/syslog.crt /keys/syslog-ca.crt
 cp /keys/server.crt /pki/ca.crt
 cp /keys/server.crt /config/ca.crt
 for filename in "$CXOP_CLIENT_ID_FILE" "$CXOP_CLIENT_SECRET_FILE"; do

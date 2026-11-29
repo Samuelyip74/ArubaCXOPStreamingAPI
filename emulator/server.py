@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import socket
 import ssl
 import time
 from threading import Thread
@@ -22,6 +23,32 @@ from alerts_pb2 import AlertStreamingMessage
 from uuid import NAMESPACE_URL, uuid5
 from demo_oauth import Tokens, issuer
 from ap_v1alpha1_pb2 import APInfo, APSystemStat, PortStat, PORT_MAX_SPEED_1000, RadioInfo, RadioStat, EVENT_OPERATION_UPDATE, RADIO_BAND_5GHZ
+
+
+def ap_ipv4(index):
+    if index == 1:
+        return socket.gethostbyname(socket.gethostname())
+    return f"10.42.{index // 254}.{1 + index % 254}"
+
+
+async def send_syslog():
+    tls = ssl.create_default_context(cafile="/keys/syslog-ca.crt")
+    while True:
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection("collector", 6514, ssl=tls), timeout=10)
+            try:
+                while True:
+                    timestamp = datetime.now(UTC).isoformat(timespec="seconds")
+                    message = f"<134>1 {timestamp} DEMO-00001 emulator - AP_HEALTH - Simulated AP heartbeat".encode()
+                    writer.write(str(len(message)).encode() + b" " + message)
+                    await writer.drain()
+                    await asyncio.sleep(5)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        except (OSError, TimeoutError):
+            await asyncio.sleep(2)
 
 
 def display_name(index: int, schools: int) -> str:
@@ -94,7 +121,7 @@ def frame(event: str, index: int, now_ms: int, schools: int, up: bool, slot: int
     elif event == INFO:
         stat = APInfo(**common, operation=EVENT_OPERATION_UPDATE, status=up,
                       device_name=display_name(index, schools), zone=school_zone(index, schools),
-                      ip_v4=f"10.42.{index // 254}.{1 + index % 254}", ip_v6=f"2001:db8:42::{index:x}",
+                      ip_v4=ap_ipv4(index), ip_v6=f"2001:db8:42::{index:x}",
                       model="Demo AP", firmware_version="demo-1.0",drt_version="demo",country_code="SG",
                       uptime=now_ms//1000%86400,mode=1,operating_mode=1,elected_role=1,mesh_mode=1,
                       current_uplink_inuse=1,down_reason=0 if up else 2,modem_status=up)
@@ -204,7 +231,7 @@ def rest_row(resource: str, index: int, schools: int, now: float) -> dict:
                     band=("2.4 GHz", "5 GHz")[slot], channel=str(((1, 6, 11), (36, 44, 149))[slot][((ap - 1) // schools) % 3]),
                     txUtilization=str(round(busy * .35)), rxUtilization=str(round(busy * .25)),
                     channelUtilization=str(round(busy)), clientCount=(clients + slot) // 2)
-    return dict(serialNumber=serial, deviceName=display_name(ap, schools),
+    return dict(serialNumber=serial, ipv4=ap_ipv4(ap), deviceName=display_name(ap, schools),
                 siteId=site, siteName=school_zone(ap, schools), status="ONLINE" if online else "OFFLINE",
                 clientCount=clients, cpuUtilization=round(45 + 30 * math.sin(phase)),
                 memoryUtilization=round(60 + 10 * math.cos(phase / 2)))
@@ -339,7 +366,7 @@ async def main() -> None:
         try:
             async with serve(stream, "0.0.0.0", base.port or 443, ssl=tls, process_request=authorize,
                              compression=None, max_queue=1):
-                await asyncio.Future()
+                await send_syslog()
         finally:
             oauth.shutdown()
             thread.join()

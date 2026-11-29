@@ -25,6 +25,7 @@ def render(sources: list, ha_service_host: str | None = None) -> dict[str, str]:
     routes = []
     backends = []
     ids = set()
+    syslog_ports = set()
     for source in sources:
         env = workspace_environment(source)
         scope = env["CXOP_WORKSPACE"]
@@ -39,6 +40,16 @@ def render(sources: list, ha_service_host: str | None = None) -> dict[str, str]:
             "volumes": [f"${{SITE}}/workspaces/{scope}/capture:/config:ro",
                         f"${{DATA}}/workspaces/{scope}/outbox:/data"],
         }
+        for setting, protocol, internal_port, flag in (
+                ("syslog_udp_port", "udp", 5514, "CXOP_SYSLOG_ENABLED"),
+                ("syslog_tls_port", "tcp", 6514, "CXOP_SYSLOG_TLS_ENABLED")):
+            if setting in source:
+                port = source[setting]
+                if (protocol, port) in syslog_ports:
+                    raise ValueError(f"syslog {protocol} ports must be unique per workspace")
+                syslog_ports.add((protocol, port))
+                services[service].setdefault("ports", []).append(f"${{BIND_IP}}:{port}:{internal_port}/{protocol}")
+                env[flag] = "true"
         if service != "collector":
             services[service]["extends"] = {"file": "compose.yaml", "service": "collector"}
         if ha_service_host:

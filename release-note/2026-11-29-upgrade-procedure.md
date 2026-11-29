@@ -1,3 +1,10 @@
 # Production upgrade procedure (1.0.0 build 04)
 
-Administrators can now follow **Upgrade an Installed System** after the Installation chapter. It covers guide-only builds, two-node production updates, recovery points, release verification and rollback for Pacemaker and manual deployments. Rebuild the administrator guide on each VM to publish the new chapter.
+## New features
+
+- **Build and release updates.** The **Upgrade an Installed System** chapter after Installation explains how to update a guide-only build or deploy an application release on a manual or Pacemaker pair.
+- **Recovery and acceptance.** Operators can use the chapter to establish a recovery point, verify a release on both VMs and select a rollback procedure compatible with the database state. Rebuild the guide on each VM to publish the chapter.
+
+## Known issues
+
+No known issues were documented for this change.

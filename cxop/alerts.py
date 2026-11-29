@@ -96,11 +96,13 @@ def push(url: str, body: bytes) -> None:
         conn.close()
 
 
-async def deliver(url: str, store, db, *, client_detail: bool = False, ap_detail: bool = False) -> None:
-    next_item = db.next_client_detail if client_detail else db.next_alert
-    acknowledge = db.ack_client_detail if client_detail else db.ack_alert
-    if ap_detail:
-        next_item, acknowledge = db.next_ap_detail, db.ack_ap_detail
+async def deliver(url: str, store, db, kind: str = "alert") -> None:
+    next_item, acknowledge, topic = {
+        "alert": (db.next_alert, db.ack_alert, "alert"),
+        "client_detail": (db.next_client_detail, db.ack_client_detail, "unified-client"),
+        "ap_detail": (db.next_ap_detail, db.ack_ap_detail, "ap-monitoring"),
+        "syslog": (db.next_syslog, db.ack_syslog, "syslog"),
+    }[kind]
     delay = 1
     while True:
         row = await store.call(next_item)
@@ -110,8 +112,7 @@ async def deliver(url: str, store, db, *, client_detail: bool = False, ap_detail
         try:
             await asyncio.to_thread(push, url, row[1])
         except Exception:
-            metrics.warn("ap_detail_write_retry" if ap_detail else "client_detail_write_retry" if client_detail else "alert_write_retry",
-                         "ap-monitoring" if ap_detail else "unified-client" if client_detail else "alert")
+            metrics.warn(f"{kind}_write_retry", topic)
             await asyncio.sleep(delay)
             delay = min(60, delay * 2)
         else:
