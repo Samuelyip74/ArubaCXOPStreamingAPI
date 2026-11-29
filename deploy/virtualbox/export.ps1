@@ -15,9 +15,11 @@ $name = 'CXOP-Template-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 VBox createvm --name $name --ostype Ubuntu_64 --basefolder $work.FullName --register
 try {
     VBox modifyvm $name --memory 2560 --cpus 2 --ioapic on --x2apic off --apic on --firmware bios --nic1 nat --nictype1 virtio --boot1 disk --boot2 none
-    VBox storagectl $name --name SATA --add sata --controller IntelAhci --portcount 1
+    VBox storagectl $name --name SATA --add sata --controller IntelAhci --portcount 2
     VBox storageattach $name --storagectl SATA --port 0 --device 0 --type hdd --medium $disk
-    VBox export $name --output $ova --ovf20 --manifest --vsys 0 --product 'CXOP Laptop Emulator' --version 'unreleased'
+    VBox storageattach $name --storagectl SATA --port 1 --device 0 --type dvddrive --medium emptydrive
+    $release = Get-Content (Join-Path $PSScriptRoot 'guest/release.json') -Raw | ConvertFrom-Json
+    VBox export $name --output $ova --ovf20 --manifest --vsys 0 --product 'CXOP Laptop Emulator' --version ('{0} build {1:d2}' -f $release.version, [int]$release.build)
 } finally {
     VBox unregistervm $name
     VBox closemedium disk $disk

@@ -103,3 +103,9 @@ Delivered AP syslog records reside in external Loki and follow its retention and
 ## Recover browser TLS on a replacement node
 
 Full local ZIPs and S3 full snapshots contain the active browser chain and private key as files in the site configuration. Protect each full copy as a credential. Restore the node's matching configuration and verify certificate names and expiry before serving traffic. Database deltas do not rotate certificates. Certbot accounts, renewal settings, DNS API credentials and host timers live outside the project backup. On a rebuilt VM, recover those from the host secret store or repeat [automatic browser certificate installation](Deploy.md#automatic-browser-certificates) to reissue and enable both timers. Verify the served chain after recovery.
+
+## VirtualBox laptop portal
+
+Use **Backup and Restore** on each commissioned guest to download its configuration. The JSON contains the node role, replication settings, metrics retention and any emulator workspace. Restore it on a commissioned guest of the same role. Restoring VM1 can interrupt collection during container recreation. Manage portal and Grafana credentials separately and confirm the destination management IP before restoring.
+
+To preserve telemetry, Grafana databases, keys and both replicas, shut down both laptop guests cleanly and back up their complete VirtualBox machine folders and attached disks to protected storage. Recover both guests on an isolated network before placing them back onto the bridged LAN. Keep only one copy of each role active on a given replication network.

@@ -1,0 +1,43 @@
+/* Administration shell uses the XSenQ Central design-system palette and dimensions. */
+:root {
+  font: 14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+  color: #1d1d1f; background: #f5f5f7;
+  --navy: #0b1e5b; --blue: #146ef5; --muted: #62626a; --line: #e8e8ed;
+  --gradient: linear-gradient(135deg,#0a2a78 0%,#146ef5 55%,#16c8d8 100%);
+}
+* {box-sizing:border-box}
+body {margin:0}
+header {position:sticky;top:0;z-index:2;height:72px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 28px}
+header strong {font-size:23px;color:var(--navy);letter-spacing:-1px}
+header small {margin-left:auto;color:var(--muted)}
+header span {border-left:1px solid var(--line);padding-left:14px}
+.shell {display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100vh - 72px)}
+nav {background:white;padding:16px 10px;border-right:1px solid var(--line)}
+nav a {display:flex;align-items:center;min-height:44px;padding:8px 14px;margin:2px 0;border-radius:10px;color:var(--muted);font-weight:550;text-decoration:none}
+nav a:hover {background:#f5f7fb;color:var(--blue)}
+nav a[aria-current] {background:var(--gradient);color:white;box-shadow:0 4px 16px #146ef52e}
+main {width:100%;max-width:1200px;padding:24px 32px 48px;min-width:0}
+h1,h2 {color:var(--navy);line-height:1.25}
+h1 {font-size:32px;margin:4px 0 24px;letter-spacing:-.5px}
+h2 {font-size:19px;margin:0 0 12px}
+section {background:white;border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-bottom:16px;box-shadow:0 1px 2px #00000008}
+p {color:var(--muted);max-width:75ch}
+fieldset {border:0;margin:0;padding:0;min-width:0}
+label {display:grid;gap:5px;margin:12px 0;font-weight:600}
+input,select {max-width:100%;width:min(100%,430px);border:1px solid #d2d2d7;border-radius:10px;padding:9px 12px;min-height:42px;background:white;color:inherit;font:inherit}
+button,.action {display:inline-block;background:var(--blue);border:0;border-radius:10px;color:white;padding:10px 16px;font:inherit;font-weight:600;text-decoration:none;margin:6px 8px 0 0;cursor:pointer}
+button:hover,.action:hover {background:#0e5ed8}
+button:disabled {opacity:.5;cursor:default}
+:focus-visible {outline:3px solid #146ef577;outline-offset:2px}
+output {display:block;background:#edf5ff;color:var(--navy);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+summary {font-weight:650;cursor:pointer;color:var(--navy)}
+table {border-collapse:collapse;width:100%}
+td,th {border-bottom:1px solid var(--line);padding:10px;text-align:left;overflow-wrap:anywhere}
+th {background:#f5f5f7;color:var(--muted)}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto;font:13px/1.65 ui-monospace,monospace;background:#f5f7fb;border-radius:10px;padding:16px}
+.documents a {display:block;padding:12px 0;color:var(--blue);border-top:1px solid var(--line)}
+@media(max-width:720px) {
+  header {padding:0 16px;height:56px;gap:8px} header span {display:none}
+  .shell {display:block} nav {display:flex;overflow-x:auto;gap:4px;border-bottom:1px solid var(--line)}
+  nav a {white-space:nowrap} main {padding:16px} section {padding:16px} h1 {font-size:26px}
+}

@@ -1,6 +1,8 @@
 # Grafana for Aruba Streaming API
 
-**Current release:** [Version 1.0.0 build 05](release-note/2026-11-29-1.0.0-build-05.md).
+**Current release:** [Version 1.0.0 build 07](release-note/2026-11-29-1.0.0-build-07.md).
+
+The VirtualBox portal now includes seven administration pages, configuration recovery, offline portal updates and local operator guides. See [deployment](Deploy.md#virtualbox-laptop-appliance) and [portal operations](Runtime.md#appliance-portal).
 
 This release provides the collector, data stores, gateways, dashboards and deployment tools for a two-node Aruba telemetry installation. Production deployment and local simulation use separate Compose projects.
 

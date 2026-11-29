@@ -39,3 +39,4 @@ Version 1.0.0 build 05 adds TLS 1.2+ syslog with octet-counted framing, optional
 Updated the system architecture diagram for build 05 to show direct TLS and UDP syslog, AP discovery checks, SQLite buffering and the Grafana query path to Loki.
 Added an unreleased unsigned Ubuntu Minimal VirtualBox laptop image, Windows bridged-pair deployment and discovery, an authenticated React commissioning portal, emulator workspace import and Grafana verification.
 Verified the one-vCPU laptop profile on two Wi-Fi-bridged guests. Both wizards completed, the authenticated portal imported the emulator manifest, and the Grafana Schools dashboard displayed live measurements for the 12-AP inventory.
+Version 1.0.0 build 07 adopts the XSenQ administration theme and adds seven portal pages with live service status, per-service logs, portable configuration backup and restore, offline portal update media and bundled operator guides.

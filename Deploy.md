@@ -1,6 +1,6 @@
 # Deploy Grafana for Aruba Streaming API
 
-This procedure applies to [Version 1.0.0 build 05](release-note/2026-11-29-1.0.0-build-05.md). Before deploying, review **New features** and **Known issues** in the target release note. Existing installations upgrading from build 04 should follow the application upgrade path.
+This procedure applies to [Version 1.0.0 build 07](release-note/2026-11-29-1.0.0-build-07.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the build 07 VirtualBox procedure below.
 
 Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetrics replica, a gateway and an independent backup timer. Select one application ownership model before starting.
 
@@ -616,7 +616,7 @@ During dashboard acceptance, open **How to Use the System → Use Grafana** in t
 
 Sign off after operators can log in through the floating address after a cluster move (or both node addresses for manual deployment), identify a real school/AP, verify enabled measurements on both replicas, receive a test alert, restore a backup, and perform a fenced promotion. Record any dashboard sections awaiting source permissions or schemas.
 
-## VirtualBox laptop appliance (unreleased)
+## VirtualBox laptop appliance
 
 Use the unsigned Ubuntu Minimal 24.04 amd64 OVA with the Windows deployment profile. The lab runs the collector, emulator, Grafana and first metrics replica on VM1 and the second metrics replica on VM2. The Windows laptop profile uses one virtual CPU per guest. Allow 4 GiB RAM for VM1, 1.25 GiB for VM2 and a dynamically allocated 20 GiB disk per guest. Connect Windows to a trusted Wi-Fi LAN that allows bridged clients to obtain DHCP leases and communicate with the laptop.
 
@@ -629,3 +629,18 @@ Double-click **Deploy CXOP Pair.cmd** beside the OVA to start both guests and pr
 Open the two HTTPS URLs printed by the deployment profile. Each appliance generates its own self-signed certificate. Sign in with the supplied lab portal administrator credentials. On VM2 select **VM2 · Metrics replica**, enter the initial Grafana credential requested by the wizard and commission the node. On VM1 select **VM1 · Collector and Grafana**, choose compatible private addresses and retention, and set the Grafana administrator password. Import the bundled workspace or upload the provided emulator manifest on VM1. Choose **Open Schools in Grafana**, log in with the Grafana credential, and choose an emulator school.
 
 To build a fresh unsigned image, use Windows PowerShell, VirtualBox, Node/npm, Docker Desktop with Ubuntu WSL integration, and Ubuntu WSL with qemu-img, gdisk, cloud-guest-utils, the Ubuntu cloud image signing keyring, and ext4 tools. Make the image versions from compose.emulator.yaml available to the WSL Docker daemon. Run `.\deploy\virtualbox\build.ps1` from the project root. The builder verifies Ubuntu's signed checksum, stages application files and cached containers, and creates the OVA and SHA-256 file under artifacts/virtualbox. Use a fresh output directory for a subsequent build.
+
+### Install build 07 and subsequent portal updates
+
+Build with Windows PowerShell from the repository root using a fresh destination, for example `.\deploy\virtualbox\build.ps1 -OutputDirectory .\artifacts\virtualbox\1.0.0-build-07`. The builder also requires WSL dpkg-deb and genisoimage. It produces the OVA, its deployment launcher and the **CXOP-portal-1.0.0-build-07.iso** optical disc.
+
+For a fresh pair, deploy the OVA, then open **Site Configuration** on VM2 and VM1. Check **Software Update** on each guest for the installed version. For a configured build 06 pair, preserve both guests before upgrading. An administrator with guest root access can attach the trusted disc, mount it read-only and run the following on each guest. This installs only the management application. The appliance service restarts and retains its existing settings and credentials.
+
+```bash
+mkdir -p /mnt/cxop-release
+mount -t iso9660 -o ro,nodev,nosuid,noexec /dev/sr0 /mnt/cxop-release
+dpkg --install /mnt/cxop-release/portal.deb
+umount /mnt/cxop-release
+```
+
+If build 06 has no guest administrative login, deploy the build 07 OVA as a separate pair with a distinct VM name prefix and commission it before retiring the old pair. A newly commissioned pair starts a fresh telemetry history. From build 07 onward, attach the new ISO through VirtualBox **Devices → Optical Drives**. Add an optical drive under Storage with the guest powered off if necessary. Open **Software Update**, check the package, verify its SHA-256 against the portal.deb entry in the trusted release checksum file, and install. Refresh after restart and check the installed build on both nodes.

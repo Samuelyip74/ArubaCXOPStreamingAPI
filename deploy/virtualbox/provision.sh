@@ -40,9 +40,8 @@ app="$root/opt/cxop"
 mkdir -p "$app"
 cd "$repo"
 git -c safe.directory="$repo" archive HEAD compose.emulator.yaml config/emulator emulator tools schemas | tar -x -C "$app"
-mkdir -p "$app/portal"
-cp -r deploy/virtualbox/guest/. "$app/portal/"
-cp "$OLDPWD/portal.js" "$app/portal/"
+cp "$OLDPWD/portal.deb" "$root/run/portal.deb"
+chroot "$root" dpkg --install /run/portal.deb
 docker build -t cxop-emulator-python:local -f Dockerfile .
 for image in haproxy:3.2-alpine victoriametrics/victoria-metrics:v1.157.0 grafana/loki:3.5.7 grafana/grafana:13.3.2; do
     docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
@@ -60,7 +59,7 @@ network:
       dhcp4: true
 EOF
 chmod 600 "$root/etc/netplan/90-cxop.yaml"
-install -m 644 "$app/portal/cxop-portal.service" "$root/etc/systemd/system/"
+install -m 644 deploy/virtualbox/guest/cxop-portal.service "$root/etc/systemd/system/"
 systemctl --root="$root" enable docker cxop-portal
 truncate -s 0 "$root/etc/machine-id"
 sync

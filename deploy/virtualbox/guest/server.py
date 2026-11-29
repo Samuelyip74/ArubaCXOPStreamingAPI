@@ -14,7 +14,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from urllib.parse import parse_qs, urlsplit
+
 import yaml
+
+import operations
 
 APP = Path("/opt/cxop")
 STATE = Path("/var/lib/cxop")
@@ -69,13 +73,24 @@ def compose(*args):
     run("docker", "compose", "-p", "cxop-laptop", "-f", str(STACK), *args)
 
 
-def configure(cfg):
+def validate_node(cfg):
+    if set(cfg) != {"role", "address", "peer", "days"} or type(cfg["days"]) is not int:
+        raise ValueError("Invalid node configuration.")
     role = cfg["role"]
     if role not in ("vm1", "vm2") or not 1 <= cfg["days"] <= 3650:
         raise ValueError("Select a node and a retention period of 1–3650 days.")
     local, peer = (ipaddress.IPv4Interface(cfg[k]) for k in ("address", "peer"))
     if local.network != peer.network or local.ip == peer.ip or not local.ip.is_private:
         raise ValueError("Use distinct private replication IPs in the same subnet.")
+    return local, peer
+
+
+def configure(cfg):
+    local, peer = validate_node(cfg)
+    role = cfg["role"]
+    password = (STATE / "grafana-password").read_text()
+    save(APP / ".env", f"GRAFANA_ADMIN_PASSWORD={password}\nDEMO_VM_RETENTION_PERIOD={cfg['days']}d\n"
+         f"EMULATOR_WORKSPACES_FILE={MANIFEST}\n")
     path = Path("/etc/netplan/92-cxop-peer.yaml")
     save(path, yaml.safe_dump({"network": {"version": 2, "ethernets": {
         "enp0s8": {"addresses": [str(local)], "optional": True}}}}))
@@ -146,6 +161,76 @@ def network(data):
     run("netplan", "apply")
 
 
+def validate_manifest(manifest):
+    template = json.loads(TEMPLATE.read_text())
+    source, = manifest
+    sim = source["simulation"]
+    reference = dict(template[0], simulation=sim)
+    if source != reference or set(sim) != {"aps", "schools", "frames_per_second"}:
+        raise ValueError("Import the bundled emulator workspace schema and internal endpoints.")
+    for key, limit in (("aps", 256), ("schools", 64), ("frames_per_second", 128)):
+        if type(sim[key]) != int or not 1 <= sim[key] <= limit:
+            raise ValueError(f"{key} must be between 1 and {limit}.")
+    if sim["schools"] > sim["aps"]:
+        raise ValueError("School count exceeds AP count.")
+    return source
+
+
+def backup():
+    cfg = state()
+    if not cfg:
+        raise ValueError("Commission this node before creating a backup.")
+    return {"format": "cxop-settings-v1", "node": cfg,
+            "workspace": json.loads(MANIFEST.read_text()) if MANIFEST.exists() else None}
+
+
+def restore(payload):
+    before = backup()
+    if payload.get("format") != before["format"] or set(payload) != set(before):
+        raise ValueError("Choose a CXOP configuration backup.")
+    cfg = payload["node"]
+    validate_node(cfg)
+    if cfg["role"] != before["node"]["role"]:
+        raise ValueError("The backup belongs to a different node role.")
+    manifest = payload["workspace"]
+    if manifest is not None:
+        if cfg["role"] != "vm1":
+            raise ValueError("A replica cannot import a workspace.")
+        validate_manifest(manifest)
+    elif before["workspace"] is not None:
+        raise ValueError("This backup predates workspace commissioning. Restore it on a fresh node.")
+    save(STATE / "before-restore.json", json.dumps(before))
+    pending = STATE / "restore-pending.json"
+    save(pending, json.dumps(before))
+    try:
+        apply_backup(payload)
+    except Exception:
+        recover_restore()
+        raise
+    pending.unlink()
+
+
+def recover_restore():
+    pending = STATE / "restore-pending.json"
+    if pending.exists():
+        apply_backup(json.loads(pending.read_text()))
+        pending.unlink()
+
+
+def apply_backup(snapshot):
+    workspace = snapshot["workspace"]
+    if workspace is None:
+        if MANIFEST.exists():
+            compose("down")
+        MANIFEST.unlink(missing_ok=True)
+    else:
+        save(MANIFEST, json.dumps(workspace))
+        os.chmod(MANIFEST, 0o644)
+    configure(snapshot["node"])
+    if workspace is not None:
+        compose("up", "-d", "--no-build", "--force-recreate")
+
+
 def action(path, data):
     cfg = state()
     if path == "/api/setup":
@@ -156,24 +241,13 @@ def action(path, data):
         new = {k: data[k] for k in ("role", "address", "peer", "days")}
         if type(new["days"]) != int:
             raise ValueError("Retention must be a whole number of days.")
+        validate_node(new)
         if not cfg:
             save(STATE / "grafana-password", data["grafana"])
-        password = (STATE / "grafana-password").read_text()
-        save(APP / ".env", f"GRAFANA_ADMIN_PASSWORD={password}\nDEMO_VM_RETENTION_PERIOD={new['days']}d\n"
-             f"EMULATOR_WORKSPACES_FILE={MANIFEST}\n")
         configure(new)
     elif path == "/api/import" and cfg.get("role") == "vm1":
-        template = json.loads(TEMPLATE.read_text())
-        source, = data.get("manifest", template)
-        sim = source["simulation"]
-        reference = dict(template[0], simulation=sim)
-        if source != reference or set(sim) != {"aps", "schools", "frames_per_second"}:
-            raise ValueError("Import the bundled emulator workspace schema and internal endpoints.")
-        for key, limit in (("aps", 256), ("schools", 64), ("frames_per_second", 128)):
-            if type(sim[key]) != int or not 1 <= sim[key] <= limit:
-                raise ValueError(f"{key} must be between 1 and {limit}.")
-        if sim["schools"] > sim["aps"]:
-            raise ValueError("School count exceeds AP count.")
+        manifest = data.get("manifest", json.loads(TEMPLATE.read_text()))
+        source = validate_manifest(manifest)
         previous = MANIFEST.read_text() if MANIFEST.exists() else None
         save(MANIFEST, json.dumps([source]))
         os.chmod(MANIFEST, 0o644)
@@ -185,6 +259,15 @@ def action(path, data):
             else:
                 save(MANIFEST, previous)
             raise
+    elif path == "/api/restore":
+        restore(data["backup"])
+    elif path == "/api/check-update":
+        return operations.media(STATE)
+    elif path == "/api/install-update":
+        digest = data["sha256"]
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Check the release before installing.")
+        return operations.media(STATE, digest)
     elif path == "/api/password":
         if not 4 <= len(data["password"]) <= 96:
             raise ValueError("Use a password of 4–96 characters.")
@@ -205,13 +288,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if self.command == "GET":
-            if self.path == "/api/state":
-                return self.reply(dict(settings=state(), imported=MANIFEST.exists(), pending=PENDING.exists()))
-            pages = {"/": ("index.html", "text/html"), "/portal.js": ("portal.js", "application/javascript")}
-            if self.path not in pages:
-                return self.send_error(404)
-            name, mime = pages[self.path]
-            return self.reply((APP / "portal" / name).read_bytes(), mime=mime)
+            try:
+                return self.read_page()
+            except (ValueError, KeyError) as exc:
+                return self.reply({"error": str(exc)}, 400)
+            except (OSError, subprocess.SubprocessError):
+                return self.reply({"error": "Could not read the local service or installed file."}, 503)
         try:
             if self.headers.get("Content-Type") != "application/json" or self.headers.get("X-CXOP") != "portal":
                 return self.send_error(403)
@@ -219,21 +301,49 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 32768:
                 return self.send_error(413)
             data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object.")
             with LOCK:
-                action(self.path, data)
-            self.reply({"ok": True})
-        except (ValueError, TypeError, KeyError) as exc:
+                result = action(self.path, data)
+            self.reply(result or {"ok": True})
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
             self.reply({"error": str(exc)}, 400)
         except (OSError, subprocess.SubprocessError):
-            self.reply({"error": "Apply failed. Check the node address and peer, then retry. Details are in the appliance journal."}, 502)
+            self.reply({"error": "Operation failed. Check the selected media or service and review Logs."}, 502)
+
+    def read_page(self):
+        route = urlsplit(self.path)
+        query = parse_qs(route.query)
+        if route.path == "/api/services":
+            return self.reply(operations.services(STACK))
+        if route.path == "/api/logs":
+            return self.reply({"text": operations.logs(STACK, query.get("source", ["portal"])[0])})
+        if route.path == "/api/backup":
+            with LOCK:
+                return self.reply(backup(), download="cxop-settings.json")
+        if route.path.startswith("/guide/"):
+            filename = operations.DOCS[route.path.removeprefix("/guide/")]
+            return self.reply((APP / "portal/docs" / filename).read_bytes(), mime="text/plain; charset=utf-8")
+        if self.path == "/api/state":
+            return self.reply(dict(settings=state(), imported=MANIFEST.exists(), pending=PENDING.exists(),
+                                   release=operations.RELEASE, services=operations.service_names(STACK)))
+        pages = {"/": ("index.html", "text/html"), "/portal.js": ("portal.js", "application/javascript"),
+                 "/theme.css": ("theme.css", "text/css")}
+        if self.path not in pages:
+            return self.send_error(404)
+        name, mime = pages[self.path]
+        return self.reply((APP / "portal" / name).read_bytes(), mime=mime)
 
     do_GET = do_POST = handle_request
 
-    def reply(self, obj, status=200, mime="application/json"):
+    def reply(self, obj, status=200, mime="application/json", download=None):
         body = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
@@ -267,6 +377,7 @@ if __name__ == "__main__":
     os.chown(STATE / "grafana.key", 472, 472)
     os.chmod(CERT, 0o644)
     restore_network()
+    recover_restore()
     threading.Thread(target=announce, daemon=True).start()
     server = ThreadingHTTPServer(("", 9443), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
