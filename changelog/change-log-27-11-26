@@ -80,3 +80,4 @@ Added Linux Pacemaker active/standby deployment with shared SQLite state, servic
 Integrated cluster commissioning, Pacemaker configuration, Grafana login, WSS changes and failover acceptance into Deploy.md and linked the runtime procedure.
 Added daily full configuration and database backups with local rotation, periodic S3 full copies and daily database deltas. Added verified local and S3 chain recovery, retention controls, recovery tests and Backup.md.
 Bundled each daily local full into a single compressed ZIP with automatic extraction and checksum verification during restore. Preserved local retention, pre-upgrade directory restores and S3 full/delta publication.
+Added a ten-section Docusaurus administrator guide with the installed release runbooks. Production Compose serves the guide over HTTPS on both nodes, including automatic HA installations.

@@ -11,12 +11,12 @@ Use two Ubuntu Server 24.04 LTS VMs with systemd, independent persistent disks, 
 | Have this ready | Where you will use it |
 |---|---|
 | Repository clone URL and approved tag or commit | Install the same code on both nodes. Obtain these from your repository owner. |
-| VM1 and VM2 DNS names and private bind IPs | Each gateway connects to both nodes on TCP 8443 using mutual TLS. Allow 8443 between the two hosts and 3000 from operator networks to Grafana. Storage 8428, query proxy 8429 and collector 9108 are internal. |
+| VM1 and VM2 DNS names and private bind IPs | Each gateway connects to both nodes on TCP 8443 using mutual TLS. Allow 8443 between the two hosts and 3000 and 8444 from operator networks to Grafana and the administrator guide. Storage 8428, query proxy 8429 and collector 9108 are internal. |
 | Disk space and VM resources | Compose limits storage to 4 CPUs and 8 GiB per node, Grafana to 2 CPUs and 1 GiB, and **each workspace collector** to 2 CPUs and 1 GiB. Allow capacity for the OS, gateway, backup and filesystem cache. Size disks from measured samples and storage growth during a pilot. |
 | Aruba workspace access | For each workspace obtain its HTTPS inventory URL, authorized credentials and CA trust. For streaming also obtain its WSS base URL, subscription paths, event types and matching decoder bundle. |
 | Certificates and external storage | Prepare the TLS files in step 4, a persistent local backup directory and, for off-host copies, an S3 destination and AWS CLI credentials. For alert and detail tables, supply an external Loki-compatible service with its own retention, backup and access policy. |
 
-Allow outbound HTTPS/WSS to the applicable Aruba APIs and issuer, object storage and Loki. Installation also needs access to the package repositories, container images and Python dependencies, or your internal mirrors.
+Allow outbound HTTPS/WSS to the applicable Aruba APIs and issuer, object storage and Loki. Installation also needs access to the package repositories, container images, npm packages for Docusaurus and Python dependencies, or your internal mirrors.
 
 ### Cluster infrastructure for step 6A
 
@@ -89,6 +89,7 @@ Set the following values in the file. Replace all example hostnames, addresses a
 | `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Set the initial admin login and a strong nonempty password in the private root `.env` | Cluster: same bootstrap credentials. Manual: credentials for VM2’s database |
 | `GRAFANA_PORT` | `3000` | `3000` |
 | `VM_RETENTION_PERIOD` | `365d` for production metrics | Same value as VM1 |
+| `DOCS_PORT` | `8444` (HTTPS administrator guide) | Same port |
 | `SITE`, `DATA` | `./site`, `./data` | Same paths on its own disk |
 | `COMPOSE_FILE` | `compose.yaml:.workspace-build/compose.json` | Same Linux Compose file list |
 | `BACKUP_DIR`, `BACKUP_RETENTION_DAYS` | `./data/backups/vmbackup`, `7` | Own local backup disk and same policy |
@@ -256,7 +257,7 @@ Before registering applications, check `systemctl is-active sbd` on both nodes. 
 
 ### Prepare the application
 
-1. On both hosts set `ROLE=standby` in the base `.env`, leave `COMPOSE_PROFILES` unset and keep the production Compose file list from the deployment guide. Set `BIND_IP=0.0.0.0` so Docker's gateway and Grafana ports can accept traffic arriving on the floating address. Restrict ports 8443 and 3000 using network controls that apply to Docker-published ports. Set unique per-node backup paths/identities as before.
+1. On both hosts set `ROLE=standby` in the base `.env`, leave `COMPOSE_PROFILES` unset and keep the production Compose file list from the deployment guide. Set `BIND_IP=0.0.0.0` so Docker's gateway and Grafana ports can accept traffic arriving on the floating address. Restrict ports 8443, 8444 and 3000 using network controls that apply to Docker-published ports. Set unique per-node backup paths/identities as before.
 2. With the data filesystem exclusively mounted on one host, initialize `/srv/cxop-ha/grafana` with UID 472 and mode 0700. For **every** configured workspace create `/srv/cxop-ha/workspaces/<id>/outbox` with UID 10001 and mode 0700. For migration, copy the quiesced authoritative Grafana directory and each active collector's complete quiesced outbox directory, including journal files, with ownership preserved. Reconcile any outstanding standby backlog separately. Do not merge two SQLite databases. Unmount after initialization; leave only the **empty mountpoint** on both nodes. Exclude this filesystem from automatic mounting at boot.
    Create the empty mountpoint on both nodes with `install -d /srv/cxop-ha`. On VM1 only, after verifying VM2 has no mount, initialize a **fresh** deployment as follows. Set the workspace list to the real IDs in step 5. For migration, also copy the quiesced state described above before unmounting.
 
@@ -284,7 +285,7 @@ chmod 0644 .workspace-build/{inventory.json,scrape.yml,haproxy.cfg}
 install -D -m 0755 deploy/ha/stack /usr/lib/ocf/resource.d/cxop/stack
 docker compose --profile ha-active config -q
 docker compose --profile ha-active build
-docker compose up -d storage gateway
+docker compose up -d storage gateway admin-guide
 /usr/lib/ocf/resource.d/cxop/stack validate-all
 ```
 
@@ -312,7 +313,7 @@ pcs status --full
 
 The group mounts the filesystem, acquires the IP, then starts all collectors and Grafana. The agent reports ready after each expected container is healthy. A normal move stops the applications before releasing the IP and filesystem. If a node disappears or an active workload cannot be stopped safely, Pacemaker requires fencing before recovery. VM1's small initial preference and resource stickiness favor staying on VM2 after a successful takeover. Use the cluster DNS name for Grafana.
 
-On each host run `findmnt --mountpoint /srv/cxop-ha`, `ip -4 -brief address` and `docker ps --filter label=io.cxop.ha=active`. Only the owner should have the mount, floating address and active containers. Both hosts should show healthy services in `docker compose ps storage gateway`. Continue directly to step 7.
+On each host run `findmnt --mountpoint /srv/cxop-ha`, `ip -4 -brief address` and `docker ps --filter label=io.cxop.ha=active`. Only the owner should have the mount, floating address and active containers. Both hosts should show healthy services in `docker compose ps storage gateway admin-guide`. Continue directly to step 7.
 
 ## 6B. Manual deployment only
 
@@ -328,7 +329,7 @@ docker compose exec -T storage wget -qO- http://127.0.0.1:8428/health
 docker compose exec -T storage wget -qO- http://127.0.0.1:8428/metrics | grep 'flag{name="retentionPeriod"'
 ```
 
-Expect `storage`, `gateway`, `grafana` and one collector per real workspace. The first collector is named `collector`; additional services use `collector-<workspace-id>`. The backup service runs on demand. Both storage instances should report `365d`. When **both** VMs are up, check scrape connectivity on each VM:
+Expect `storage`, `gateway`, `admin-guide`, `grafana` and one collector per real workspace. The first collector is named `collector`; additional services use `collector-<workspace-id>`. The backup service runs on demand. Both storage instances should report `365d`. When **both** VMs are up, check scrape connectivity on each VM:
 
 ```bash
 docker compose exec -T storage wget -qO- 'http://127.0.0.1:8428/api/v1/query?query=up'
@@ -408,6 +409,8 @@ stat data/status/backup.success
 Verify a completed `BACKUP_DIR/sets/YYYY-MM-DD.zip` on each VM. On an isolated recovery host, pass the ZIP to `python3 deploy/restore.py --local /path/to/YYYY-MM-DD.zip --output /var/tmp/cxop-recovered` using a new output directory. For S3, verify that the full recovery point and a subsequent daily delta each have a `payload.tar` and a `manifest.json`, then run the [reinstall and recovery drill](Backup.md#recover-after-a-reinstall). Confirm a known sample from after the full snapshot, and check the restored site and Grafana configuration. External Loki has its own recovery procedure.
 
 ## 10. Operate and hand over
+
+Open **`https://<node-DNS>:8444/`** on each VM and verify the Administrator Guide loads, including its CLI Commands and Local Backup and Restore pages. Use the configured `DOCS_PORT` if it differs. The guide uses the Grafana TLS certificate and is readable by anyone who can reach its port. Limit access to the operator network. The static pages and release runbooks are served locally. Both production installation paths start the guide. To add it after updating an existing checkout, run `docker compose up -d --build --no-deps admin-guide` on each VM.
 
 Give operators [Runtime.md](Runtime.md) with the installed release. It contains the commands for service restarts, workspace and school onboarding, backup and restore, fenced failover, and troubleshooting.
 

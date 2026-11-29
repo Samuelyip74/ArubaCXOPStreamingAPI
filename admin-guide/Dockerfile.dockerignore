@@ -1,0 +1,12 @@
+**
+!Deploy.md
+!Runtime.md
+!Backup.md
+!admin-guide/
+!admin-guide/package*.json
+!admin-guide/*.css
+!admin-guide/*.js
+!admin-guide/*.mjs
+!admin-guide/nginx.conf
+!admin-guide/docs/
+!admin-guide/docs/*.md

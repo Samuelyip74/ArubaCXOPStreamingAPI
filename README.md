@@ -1,5 +1,7 @@
 # Aruba CX-OP telemetry for Grafana
 
+The installed production Administrator Guide is available at `https://<node-DNS>:8444/` (or the configured `DOCS_PORT`). See [installation and handover](Deploy.md#10-operate-and-hand-over).
+
 Start with the [production deployment guide](Deploy.md) to commission the two VMs and verify live AP delivery.
 
 For automatic VM1-to-VM2 takeover and one Grafana address, see the [hypervisor-independent Linux cluster deployment](deploy/ha/README.md).

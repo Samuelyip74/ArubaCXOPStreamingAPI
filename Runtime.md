@@ -4,6 +4,10 @@ Use this guide after [production installation](Deploy.md). Production commands u
 
 **Pacemaker deployments:** cluster ownership controls Grafana and all collectors. Use the cluster operations below for restarts, takeover and configuration changes. Direct Compose role changes and the manual failover procedure apply to the standalone deployment.
 
+## Open the administrator guide
+
+Browse to `https://<node-DNS>:8444/` on the operator network. Substitute `DOCS_PORT` when configured. The `admin-guide` service runs independently on both production nodes. Check it with `docker compose ps admin-guide` and `docker compose logs --tail=30 admin-guide`. After installing a new release, rebuild the guide on each VM with `docker compose up -d --build --no-deps admin-guide`. After renewing the Grafana certificate or key, recreate the guide container to reload the mounted files.
+
 ## Check the system
 
 ```bash

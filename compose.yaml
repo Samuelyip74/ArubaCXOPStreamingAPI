@@ -104,6 +104,21 @@ services:
       timeout: 5s
       retries: 3
 
+  admin-guide:
+    <<: *service
+    build:
+      context: .
+      dockerfile: admin-guide/Dockerfile
+    ports: ["${BIND_IP}:${DOCS_PORT:-8444}:8444"]
+    volumes:
+      - ${SITE}/grafana/server.crt:/tls/server.crt:ro
+      - ${SITE}/grafana/server.key:/tls/server.key:ro
+    healthcheck:
+      test: ["CMD", "wget", "--no-check-certificate", "-qO", "/dev/null", "https://127.0.0.1:8444/"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
   backup:
     profiles: [maintenance]
     image: victoriametrics/vmbackup:v1.157.0

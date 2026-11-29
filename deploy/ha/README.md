@@ -47,7 +47,7 @@ Use your distribution's two-node Corosync settings and verify them with `corosyn
 
 ## Prepare the application
 
-1. On both hosts set `ROLE=standby` in the base `.env`, leave `COMPOSE_PROFILES` unset and keep the production Compose file list from the deployment guide. Set `BIND_IP=0.0.0.0` so Docker's gateway and Grafana ports can accept traffic arriving on the floating address. Restrict ports 8443 and 3000 using network controls that apply to Docker-published ports. Set unique per-node backup paths/identities as before.
+1. On both hosts set `ROLE=standby` in the base `.env`, leave `COMPOSE_PROFILES` unset and keep the production Compose file list from the deployment guide. Set `BIND_IP=0.0.0.0` so Docker's gateway and Grafana ports can accept traffic arriving on the floating address. Restrict ports 8443, 8444 and 3000 using network controls that apply to Docker-published ports. Set unique per-node backup paths/identities as before.
 2. With the data filesystem exclusively mounted on one host, initialize `/srv/cxop-ha/grafana` with UID 472 and mode 0700. For **every** configured workspace create `/srv/cxop-ha/workspaces/<id>/outbox` with UID 10001 and mode 0700. For migration, copy the quiesced authoritative Grafana directory and each active collector's complete quiesced outbox directory, including journal files, with ownership preserved. Reconcile any outstanding standby backlog separately. Do not merge two SQLite databases. Unmount after initialization; leave only the **empty mountpoint** on both nodes. Exclude this filesystem from automatic mounting at boot.
 3. On both hosts render the HA variant and install the same OCF agent. Reuse the HA rendering command after every workspace change. Onboarding a workspace also requires its shared outbox directory.
 
@@ -59,7 +59,7 @@ chmod 0644 .workspace-build/{inventory.json,scrape.yml,haproxy.cfg}
 install -D -m 0755 deploy/ha/stack /usr/lib/ocf/resource.d/cxop/stack
 docker compose --profile ha-active config -q
 docker compose --profile ha-active build
-docker compose up -d storage gateway
+docker compose up -d storage gateway admin-guide
 /usr/lib/ocf/resource.d/cxop/stack validate-all
 ```
 
