@@ -1,8 +1,7 @@
 """Connection settings for a single workspace collector."""
 from pathlib import Path
 
-from .auth import secret_file
-from .config import secure_url, stream_base_url, workspace_id
+from .endpoints import secret_file, secure_url, stream_base_url, workspace_id
 
 
 def endpoint(value: str) -> str:

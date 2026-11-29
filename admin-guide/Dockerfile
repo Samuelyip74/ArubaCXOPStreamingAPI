@@ -7,7 +7,8 @@ COPY README.md Deploy.md Runtime.md Backup.md /src/
 COPY deploy/ /src/deploy/
 COPY release-note/ /src/release-note/
 COPY changelog/ /src/changelog/
-RUN npm run build
+ARG GUIDE_BASE_URL=/
+RUN GUIDE_BASE_URL="$GUIDE_BASE_URL" npm run build
 
 FROM nginx:stable-alpine AS local-guide
 COPY --from=build /src/admin-guide/build /usr/share/nginx/html

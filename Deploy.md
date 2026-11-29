@@ -1,6 +1,6 @@
 # Deploy Grafana for Aruba Streaming API
 
-This procedure applies to [Version 1.0.0 build 07](release-note/2026-11-29-1.0.0-build-07.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the build 07 VirtualBox procedure below.
+This procedure applies to [Version 1.0.0 build 08](release-note/2026-11-29-1.0.0-build-08.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the build 08 VirtualBox procedure below.
 
 Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetrics replica, a gateway and an independent backup timer. Select one application ownership model before starting.
 
@@ -630,11 +630,11 @@ Open the two HTTPS URLs printed by the deployment profile. Each appliance genera
 
 To build a fresh unsigned image, use Windows PowerShell, VirtualBox, Node/npm, Docker Desktop with Ubuntu WSL integration, and Ubuntu WSL with qemu-img, gdisk, cloud-guest-utils, the Ubuntu cloud image signing keyring, and ext4 tools. Make the image versions from compose.emulator.yaml available to the WSL Docker daemon. Run `.\deploy\virtualbox\build.ps1` from the project root. The builder verifies Ubuntu's signed checksum, stages application files and cached containers, and creates the OVA and SHA-256 file under artifacts/virtualbox. Use a fresh output directory for a subsequent build.
 
-### Install build 07 and subsequent portal updates
+### Install build 08 and subsequent portal updates
 
-Build with Windows PowerShell from the repository root using a fresh destination, for example `.\deploy\virtualbox\build.ps1 -OutputDirectory .\artifacts\virtualbox\1.0.0-build-07`. The builder also requires WSL dpkg-deb and genisoimage. It produces the OVA, its deployment launcher and the **CXOP-portal-1.0.0-build-07.iso** optical disc.
+Build with Windows PowerShell from the repository root using a fresh destination, for example `.\deploy\virtualbox\build.ps1 -OutputDirectory .\artifacts\virtualbox\1.0.0-build-08`. The builder also requires WSL dpkg-deb and genisoimage. It produces the OVA, its deployment launcher and the **CXOP-portal-1.0.0-build-08.iso** optical disc.
 
-For a fresh pair, deploy the OVA, then open **Site Configuration** on VM2 and VM1. Check **Software Update** on each guest for the installed version. For a configured build 06 pair, preserve both guests before upgrading. An administrator with guest root access can attach the trusted disc, mount it read-only and run the following on each guest. This installs only the management application. The appliance service restarts and retains its existing settings and credentials.
+For a fresh pair, deploy the OVA, then open **System Settings** on VM2 and VM1. Check **Software Update** on each guest for the installed version. For a configured build 06 pair, preserve both guests before upgrading. An administrator with guest root access can attach the trusted disc, mount it read-only and run the following on each guest. This installs only the management application. The appliance service restarts and retains its existing settings and credentials.
 
 ```bash
 mkdir -p /mnt/cxop-release
@@ -643,4 +643,10 @@ dpkg --install /mnt/cxop-release/portal.deb
 umount /mnt/cxop-release
 ```
 
-If build 06 has no guest administrative login, deploy the build 07 OVA as a separate pair with a distinct VM name prefix and commission it before retiring the old pair. A newly commissioned pair starts a fresh telemetry history. From build 07 onward, attach the new ISO through VirtualBox **Devices → Optical Drives**. Add an optical drive under Storage with the guest powered off if necessary. Open **Software Update**, check the package, verify its SHA-256 against the portal.deb entry in the trusted release checksum file, and install. Refresh after restart and check the installed build on both nodes.
+If build 06 has no guest administrative login, deploy the build 08 OVA as a separate pair with a distinct VM name prefix and commission it before retiring the old pair. A newly commissioned pair starts a fresh telemetry history. From build 07 onward, attach the new ISO through VirtualBox **Devices → Optical Drives**. Add an optical drive under Storage with the guest powered off if necessary. Open **Software Update**, check the package, verify its SHA-256 against the portal.deb entry in the trusted release checksum file, and install. Refresh after restart and check the installed build on both nodes.
+
+### Configure live and emulator workspaces
+
+Sign into VM1, commission it under **System Settings**, then open **Workspace Configuration**. Create a live workspace with its HTTPS inventory URL and bearer token, or supply an OAuth issuer, client ID and client secret. Supply the PEM CA chain when private trust is required. Start with streaming disabled to validate inventory independently. For WSS, install the approved production capture.json and plugins/v3044 directory under `/var/lib/cxop/stream-profiles/<workspace-id>/` with read access for UID 10001. The existing production decoder preparation procedure applies. Then enable streaming and set the verified WSS base URL.
+
+Import the same JSON manifest objects used by the production workspace configuration, or use the bundled emulator manifest. Enter live credentials separately for each imported ID. The appliance keeps them in private node-local files. Use the inventory connection test to verify the HTTPS request before applying. The laptop profile uses its internal replication gateway and keeps the VM1 collector role fixed.

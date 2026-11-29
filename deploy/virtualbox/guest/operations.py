@@ -22,28 +22,55 @@ def service_names(stack):
     return list(yaml.safe_load(stack.read_text())["services"]) if stack.exists() else []
 
 
+UNITS = {"portal": "cxop-portal.service", "docker": "docker.service", "containerd": "containerd.service",
+         "network": "systemd-networkd.service", "update": "cxop-portal-update.service"}
+
+
+def control(stack, service, operation):
+    if service == "docker" and operation == "reload":
+        output("systemctl", "reload", UNITS[service])
+    elif service in ("docker", "portal") and operation == "restart":
+        units = [UNITS[service]] if service == "portal" else [UNITS["docker"], UNITS["portal"]]
+        output("systemd-run", "--on-active=2s", "--collect", "/usr/bin/systemctl", "restart", *units)
+    elif operation == "restart" and service in service_names(stack) and service != "init":
+        output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack), "restart", service)
+    else:
+        raise ValueError("Unavailable service action.")
+
+
 def services(stack):
     names = service_names(stack)
     rows = []
-    if names:
-        lines = output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack),
-                       "ps", "--all", "--format", "json").strip()
-        rows = json.loads(lines) if lines.startswith("[") else [json.loads(line) for line in lines.splitlines()]
+    try:
+        if names:
+            lines = output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack),
+                           "ps", "--all", "--format", "json").strip()
+            rows = json.loads(lines) if lines.startswith("[") else [json.loads(line) for line in lines.splitlines()]
+    except subprocess.SubprocessError:
+        rows = []
+        unavailable = True
+    else:
+        unavailable = False
     by_service = {row["Service"]: row for row in rows}
     states = []
     for name in names:
         row = by_service.get(name, {})
-        states.append({"service": name, "state": row.get("State", "not created"),
+        states.append({"service": name, "state": row.get("State", "unknown" if unavailable else "not created"),
+                       "actions": ["restart"] if name != "init" and row else [],
                        "detail": row.get("Health") or row.get("Status") or "Awaiting workspace import"})
-    portal = subprocess.run(["systemctl", "is-active", "cxop-portal.service"], capture_output=True,
-                            text=True, timeout=10)
-    return [{"service": "portal", "state": portal.stdout.strip() or "unknown", "detail": "systemd"}] + states
+    for name, unit in UNITS.items():
+        status = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=10)
+        actions = {"docker": ["reload", "restart"], "portal": ["restart"]}.get(name, [])
+        states.append({"service": name, "state": status.stdout.strip() or "unknown", "detail": unit, "actions": actions})
+    return states
 
 
 def logs(stack, source):
-    if source == "portal" or source == "update":
-        unit = "cxop-portal.service" if source == "portal" else "cxop-portal-update.service"
-        return output("journalctl", "--no-pager", "-o", "short-iso", "-n", "100", "-u", unit)
+    journal = ["journalctl", "--no-pager", "-o", "short-iso", "-n", "100"]
+    if source in UNITS:
+        return output(*journal, "-u", UNITS[source])[-64000:]
+    if source in ("system", "kernel"):
+        return output(*journal, *(["-k"] if source == "kernel" else []))[-64000:]
     if source not in service_names(stack):
         raise ValueError("Select a service configured on this node.")
     return output("docker", "compose", "-p", "cxop-laptop", "-f", str(stack),

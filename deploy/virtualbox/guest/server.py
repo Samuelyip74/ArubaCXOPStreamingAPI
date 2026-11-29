@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -19,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 import operations
+import workspaces
 
 APP = Path("/opt/cxop")
 STATE = Path("/var/lib/cxop")
@@ -85,17 +87,18 @@ def validate_node(cfg):
     return local, peer
 
 
-def configure(cfg):
+def configure(cfg, network_settings=True):
     local, peer = validate_node(cfg)
     role = cfg["role"]
     password = (STATE / "grafana-password").read_text()
     save(APP / ".env", f"GRAFANA_ADMIN_PASSWORD={password}\nDEMO_VM_RETENTION_PERIOD={cfg['days']}d\n"
          f"EMULATOR_WORKSPACES_FILE={MANIFEST}\n")
-    path = Path("/etc/netplan/92-cxop-peer.yaml")
-    save(path, yaml.safe_dump({"network": {"version": 2, "ethernets": {
-        "enp0s8": {"addresses": [str(local)], "optional": True}}}}))
-    run("netplan", "apply")
-    run("hostnamectl", "set-hostname", "cxop-" + role)
+    if network_settings:
+        path = Path("/etc/netplan/92-cxop-peer.yaml")
+        save(path, yaml.safe_dump({"network": {"version": 2, "ethernets": {
+            "enp0s8": {"addresses": [str(local)], "optional": True}}}}))
+        run("netplan", "apply")
+        run("hostnamectl", "set-hostname", "cxop-" + role)
     spec = yaml.safe_load((APP / "compose.emulator.yaml").read_text())
     services = spec["services"]
     if role == "vm2":
@@ -117,6 +120,8 @@ def configure(cfg):
         grafana["environment"].update(GF_AUTH_ANONYMOUS_ENABLED="false", GF_SERVER_PROTOCOL="https",
                                       GF_SERVER_CERT_FILE="/tls/server.crt", GF_SERVER_CERT_KEY="/tls/server.key")
         grafana["volumes"] += [f"{CERT}:/tls/server.crt:ro", f"{STATE}/grafana.key:/tls/server.key:ro"]
+        if MANIFEST.exists():
+            workspaces.render(spec, APP, STATE, json.loads(MANIFEST.read_text()), json.loads(TEMPLATE.read_text())[0])
     for name, service in spec["services"].items():
         if name != "init":
             service["restart"] = "unless-stopped"
@@ -162,18 +167,62 @@ def network(data):
 
 
 def validate_manifest(manifest):
-    template = json.loads(TEMPLATE.read_text())
-    source, = manifest
-    sim = source["simulation"]
-    reference = dict(template[0], simulation=sim)
-    if source != reference or set(sim) != {"aps", "schools", "frames_per_second"}:
-        raise ValueError("Import the bundled emulator workspace schema and internal endpoints.")
-    for key, limit in (("aps", 256), ("schools", 64), ("frames_per_second", 128)):
-        if type(sim[key]) != int or not 1 <= sim[key] <= limit:
-            raise ValueError(f"{key} must be between 1 and {limit}.")
-    if sim["schools"] > sim["aps"]:
-        raise ValueError("School count exceeds AP count.")
-    return source
+    workspaces.validate(manifest, json.loads(TEMPLATE.read_text())[0])
+
+
+def recover_workspace():
+    pending = STATE / "workspace-pending.json"
+    if pending.exists():
+        previous = json.loads(pending.read_text())
+        save(STATE / "workspace-bindings.json", json.dumps(previous["bindings"]))
+        if previous["manifest"] is None:
+            if STACK.exists():
+                compose("down")
+            MANIFEST.unlink(missing_ok=True)
+        else:
+            save(MANIFEST, json.dumps(previous["manifest"]))
+        configure(state(), network_settings=False)
+        pending.unlink()
+
+
+def manage_workspace(data, test):
+    incoming = data.get("manifest", json.loads(TEMPLATE.read_text()))
+    if isinstance(incoming, dict):
+        incoming = [incoming]
+    validate_manifest(incoming)
+    previous = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else None
+    merged = {s["id"]: s for s in previous or []}
+    merged.update({s["id"]: s for s in incoming})
+    manifest = list(merged.values())
+    validate_manifest(manifest)
+    creds = data.get("credentials", {})
+    if not isinstance(creds, dict) or set(creds) - {s["id"] for s in incoming if "simulation" not in s}:
+        raise ValueError("Choose credentials matching a live workspace.")
+    refs = workspaces.bindings(STATE)
+    pending = STATE / "workspace-pending.json"
+    if pending.exists():
+        raise ValueError("Restart the portal to recover the previous workspace configuration.")
+    try:
+        for source in incoming:
+            if "simulation" not in source:
+                workspaces.prepare(STATE, source, creds.get(source["id"], {}), refs)
+                if test or source.get("stream_enabled"):
+                    workspaces.probe(STATE, source, refs, test)
+        if test:
+            return
+        save(pending, json.dumps({"manifest": previous, "bindings": workspaces.bindings(STATE)}))
+        try:
+            save(STATE / "workspace-bindings.json", json.dumps(refs))
+            save(MANIFEST, json.dumps(manifest))
+            os.chmod(MANIFEST, 0o644)
+            configure(state(), network_settings=False)
+        except Exception:
+            recover_workspace()
+            raise
+        pending.unlink()
+    finally:
+        if not pending.exists():
+            workspaces.collect_unused(STATE, workspaces.bindings(STATE))
 
 
 def backup():
@@ -197,6 +246,9 @@ def restore(payload):
         if cfg["role"] != "vm1":
             raise ValueError("A replica cannot import a workspace.")
         validate_manifest(manifest)
+        for source in manifest:
+            if "simulation" not in source:
+                workspaces.config_dir(STATE, source, workspaces.bindings(STATE))
     elif before["workspace"] is not None:
         raise ValueError("This backup predates workspace commissioning. Restore it on a fresh node.")
     save(STATE / "before-restore.json", json.dumps(before))
@@ -245,20 +297,10 @@ def action(path, data):
         if not cfg:
             save(STATE / "grafana-password", data["grafana"])
         configure(new)
-    elif path == "/api/import" and cfg.get("role") == "vm1":
-        manifest = data.get("manifest", json.loads(TEMPLATE.read_text()))
-        source = validate_manifest(manifest)
-        previous = MANIFEST.read_text() if MANIFEST.exists() else None
-        save(MANIFEST, json.dumps([source]))
-        os.chmod(MANIFEST, 0o644)
-        try:
-            compose("up", "-d", "--no-build", "--force-recreate")
-        except Exception:
-            if previous is None:
-                MANIFEST.unlink()
-            else:
-                save(MANIFEST, previous)
-            raise
+    elif path in ("/api/import", "/api/test-workspace") and cfg.get("role") == "vm1":
+        manage_workspace(data, path == "/api/test-workspace")
+    elif path == "/api/service-action":
+        operations.control(STACK, data["service"], data["operation"])
     elif path == "/api/restore":
         restore(data["backup"])
     elif path == "/api/check-update":
@@ -298,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type") != "application/json" or self.headers.get("X-CXOP") != "portal":
                 return self.send_error(403)
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 32768:
+            if not 0 < size <= 524288:
                 return self.send_error(413)
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -321,12 +363,21 @@ class Handler(BaseHTTPRequestHandler):
         if route.path == "/api/backup":
             with LOCK:
                 return self.reply(backup(), download="cxop-settings.json")
+        if route.path.startswith("/administrator/"):
+            root = (APP / "portal/administrator").resolve()
+            page = (root / route.path[len("/administrator/"):]).resolve()
+            if page.is_dir():
+                page = page / "index.html"
+            if not page.is_relative_to(root) or not page.is_file():
+                return self.send_error(404)
+            return self.reply(page.read_bytes(), mime=mimetypes.guess_type(page.name)[0] or "application/octet-stream")
         if route.path.startswith("/guide/"):
             filename = operations.DOCS[route.path.removeprefix("/guide/")]
             return self.reply((APP / "portal/docs" / filename).read_bytes(), mime="text/plain; charset=utf-8")
         if self.path == "/api/state":
             return self.reply(dict(settings=state(), imported=MANIFEST.exists(), pending=PENDING.exists(),
-                                   release=operations.RELEASE, services=operations.service_names(STACK)))
+                                   workspaces=json.loads(MANIFEST.read_text()) if MANIFEST.exists() else [],
+                                   template=json.loads(TEMPLATE.read_text())[0], release=operations.RELEASE, services=operations.service_names(STACK)))
         pages = {"/": ("index.html", "text/html"), "/portal.js": ("portal.js", "application/javascript"),
                  "/theme.css": ("theme.css", "text/css")}
         if self.path not in pages:
@@ -377,6 +428,7 @@ if __name__ == "__main__":
     os.chown(STATE / "grafana.key", 472, 472)
     os.chmod(CERT, 0o644)
     restore_network()
+    recover_workspace()
     recover_restore()
     threading.Thread(target=announce, daemon=True).start()
     server = ThreadingHTTPServer(("", 9443), Handler)

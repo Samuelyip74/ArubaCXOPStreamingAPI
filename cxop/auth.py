@@ -4,7 +4,7 @@ import base64
 import http.client
 import json
 import os
-import re
+from .endpoints import secret_file
 import ssl
 import time
 from collections.abc import Callable
@@ -22,12 +22,6 @@ def opaque(value: str) -> str:
     if not value or len(value) > 16384 or any(ord(c) < 33 or ord(c) > 126 for c in value):
         raise ValueError("invalid credential")
     return value
-
-
-def secret_file(directory: Path, filename: str) -> Path:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", filename):
-        raise ValueError("credential filename")
-    return directory / filename
 
 
 def read_token(path: Path) -> str:

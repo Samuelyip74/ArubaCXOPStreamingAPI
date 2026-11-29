@@ -1,6 +1,6 @@
 # Grafana for Aruba Streaming API runtime operations
 
-Release baseline: [Version 1.0.0 build 07](release-note/2026-11-29-1.0.0-build-07.md).
+Release baseline: [Version 1.0.0 build 08](release-note/2026-11-29-1.0.0-build-08.md).
 
 Use these procedures on a commissioned production pair. Run commands from `/opt/cxop` in Bash with permission to administer Docker and the installed files. Examples assume `SITE=./site`, `DATA=./data` and the Linux Compose file list `compose.yaml:.workspace-build/compose.json`. Substitute the installed paths when they differ.
 
@@ -278,12 +278,14 @@ Sign into HTTPS port 9443 on the intended VM. Each page operates on that VM. The
 
 | Menu | Operator workflow |
 |---|---|
-| Site Configuration | Commission the node or change replication addresses and metrics retention. On VM1 import the bundled workspace or an emulator JSON manifest and open Grafana. |
-| System Settings | Change DHCP or static addressing, confirm the new address within two minutes, or change the portal administrator password. |
-| Service Monitoring | View the portal and each local Compose service. Before workspace import VM1 can show services awaiting creation. A completed init container normally shows an exited state with status 0. |
-| Logs | Select the portal, updater or a configured container. Refresh to read its most recent 100 entries. |
+| Workspace Configuration | Create, edit or import emulator and live Aruba workspaces on VM1. Test live inventory access, then open Grafana. |
+| System Settings | Commission the node, manage replication and retention, change DHCP or static addressing, confirm the new address within two minutes, or change the portal administrator password. |
+| Service Monitoring | View local services, restart a service, restart Docker or reload its daemon configuration. Before workspace import VM1 can show services awaiting creation. A completed init container normally shows an exited state with status 0. |
+| Logs | Select system, kernel, networking, Docker, containerd, web, update or an application service. Refresh to read its most recent 100 entries. |
 | Backup and Restore | Download a settings JSON per commissioned node. Upload it to a commissioned node with the same role, review the addresses and retention, then confirm restoration. Workspace restoration recreates its containers. |
 | Software Update | Check trusted optical media, inspect its version and package hash, and install a newer portal. After restart refresh the page and review the update journal. |
-| Documentation | Read the deployment, runtime, production backup and release Markdown bundled with the installed portal. |
+| Documentation | Open the installed Docusaurus Administrator Guide in a new tab. |
 
 Settings restoration keeps the destination management address and credentials. Supply these during commissioning or change them through System Settings. For restoration failure, check the portal journal. A copy of the previous settings is retained at `/var/lib/cxop/before-restore.json`. For a complete laptop backup, follow Backup.md.
+
+Build 08 merges imported entries by workspace ID and retains other configured workspaces. Choose an existing workspace to update its settings. Supply new credentials when changing the credential destination. Back up settings before applying changes and use the matching workspace collector in **Logs** and **Service Monitoring** to verify discovery. Restore live credentials and approved decoder profiles on a replacement node before restoring settings. Restarting a collector can interrupt capture. Restarting Docker affects all local containers. Reloading Docker asks the daemon to reread its configuration.

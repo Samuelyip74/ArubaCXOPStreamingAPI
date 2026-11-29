@@ -1,7 +1,7 @@
 module.exports = {
   title: 'Grafana for Aruba Streaming API',
   url: 'https://localhost',
-  baseUrl: '/',
+  baseUrl: process.env.GUIDE_BASE_URL || '/',
   trailingSlash: true,
   onBrokenLinks: 'throw',
   markdown: {format: 'md', hooks: {onBrokenMarkdownLinks: 'throw'}},

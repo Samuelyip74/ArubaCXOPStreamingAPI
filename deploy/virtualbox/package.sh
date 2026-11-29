@@ -9,7 +9,13 @@ media=$(mktemp -d)
 trap 'rm -rf -- "$pkg" "$media"' EXIT
 app="$pkg/opt/cxop/portal"
 mkdir -p "$app/docs" "$pkg/DEBIAN"
-install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,operations.py,index.html,theme.css,release.json} portal.js "$app/"
+install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,operations.py,workspaces.py,probe.py,index.html,theme.css,release.json} portal.js "$app/"
+mkdir -p "$app/cxop"
+install -m 644 "$repo"/cxop/{__init__.py,endpoints.py,workspace.py} "$app/cxop/"
+image=$(docker build -q -f "$repo/admin-guide/Dockerfile" --target local-guide --build-arg GUIDE_BASE_URL=/administrator/ "$repo")
+container=$(docker create "$image")
+trap 'docker rm "$container" >/dev/null; rm -rf -- "$pkg" "$media"' EXIT
+docker cp "$container:/usr/share/nginx/html" "$app/administrator"
 install -m 644 "$repo"/{Deploy,Runtime,Backup}.md "$app/docs/"
 notes=("$repo"/release-note/*-"$version"-build-"$number".md)
 test "${#notes[@]}" -eq 1

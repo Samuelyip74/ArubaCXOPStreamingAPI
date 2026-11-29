@@ -1,6 +1,6 @@
 # Grafana for Aruba Streaming API
 
-**Current release:** [Version 1.0.0 build 07](release-note/2026-11-29-1.0.0-build-07.md).
+**Current release:** [Version 1.0.0 build 08](release-note/2026-11-29-1.0.0-build-08.md).
 
 The VirtualBox portal now includes seven administration pages, configuration recovery, offline portal updates and local operator guides. See [deployment](Deploy.md#virtualbox-laptop-appliance) and [portal operations](Runtime.md#appliance-portal).
 

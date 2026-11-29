@@ -74,3 +74,55 @@ class RestoreTests(unittest.TestCase):
             portal.restore(dict(before, workspace=json.loads(portal.TEMPLATE.read_text())))
         self.assertEqual(before, portal.backup())
         self.assertEqual(self.configure.call_count, 2)
+
+    def test_mixed_import_preserves_other_workspaces_and_isolates_credentials(self):
+        self.configure.side_effect = None
+        template = json.loads(portal.TEMPLATE.read_text())[0]
+        live = {"id": "campus", "inventory_url": "https://campus.example.test/aps"}
+        with patch.object(portal.workspaces.os, "chown"):
+            portal.manage_workspace({"manifest": [live, template],
+                                     "credentials": {"campus": {"inventory-token": "test-token"}}}, False)
+            refs = portal.workspaces.bindings(portal.STATE)
+            self.assertEqual(set(refs), {"campus"})
+            self.assertNotIn("test-token", json.dumps(portal.backup()))
+            portal.manage_workspace({"manifest": template}, False)
+            self.assertEqual(portal.backup()["workspace"], [live, template])
+            with self.assertRaisesRegex(ValueError, "Supply inventory-token"):
+                portal.manage_workspace({"manifest": dict(live, inventory_url="https://changed.example.test/aps")}, False)
+            self.assertEqual(refs, portal.workspaces.bindings(portal.STATE))
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                portal.manage_workspace({"manifest": [live, live]}, False)
+            spec = yaml.safe_load((ROOT / "compose.emulator.yaml").read_text())
+            portal.workspaces.render(spec, ROOT, portal.STATE, [live, template], template)
+            collector = spec["services"]["collector-campus"]
+            self.assertEqual(collector["environment"]["CXOP_WORKSPACE"], "campus")
+            self.assertNotIn("test-token", json.dumps(collector))
+            self.assertIn("collector", spec["services"])
+
+    def test_service_control_rejects_unconfigured_targets(self):
+        stack = portal.STATE / "compose.yaml"
+        stack.write_text("services: {grafana: {}, init: {}}")
+        with patch.object(portal.operations, "output") as call:
+            for service, operation in (("init", "restart"), ("grafana", "reload"), ("unknown", "restart")):
+                with self.assertRaises(ValueError):
+                    portal.operations.control(stack, service, operation)
+            call.assert_not_called()
+            portal.operations.control(stack, "grafana", "restart")
+            self.assertEqual(call.call_args.args[-2:], ("restart", "grafana"))
+
+    def test_failed_credential_rotation_restores_previous_binding(self):
+        source = {"id": "school", "inventory_url": "https://school.example.test/aps"}
+        self.configure.side_effect = None
+        def apply(token):
+            portal.manage_workspace({"manifest": source, "credentials": {"school": {"inventory-token": token}}}, False)
+        with patch.object(portal.workspaces.os, "chown"):
+            apply("first-token")
+            refs = portal.workspaces.bindings(portal.STATE)
+            self.configure.side_effect = [RuntimeError("compose failed"), None]
+            with self.assertRaisesRegex(RuntimeError, "compose failed"):
+                apply("replacement-token")
+            self.assertEqual(refs, portal.workspaces.bindings(portal.STATE))
+            directory = portal.workspaces.config_dir(portal.STATE, source, refs)
+            self.assertEqual((directory / "inventory-token").read_text(), "first-token")
+            self.assertEqual(list(directory.parent.iterdir()), [directory])
+            self.assertFalse((portal.STATE / "workspace-pending.json").exists())
