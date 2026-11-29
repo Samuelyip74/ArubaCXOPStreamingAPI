@@ -146,7 +146,7 @@ Choose one AP subscription version per collector in `capture.json` under `stream
                                   HAProxy health-checked query
                                            ↑
                                   Grafana on either VM
-Each storage instance → daily vmbackup snapshot → external bucket / node / UTC date
+Each node -> daily local full backup -> optional S3 periodic full + daily database deltas
 ```
 
 Each socket worker groups validated frames before writing them to the outbox. It starts a commit at 64 frames, once encoded payload reaches 1 MiB, or after a 10 ms collection window from the first accepted frame, whichever comes first. A complete final frame can cross the byte threshold. The worker waits for its commit before reading another group. A graceful shutdown flushes the partial group. Abrupt termination can lose the uncommitted group on each stream. Disk scheduling and sync latency add to the collection window. WebSocket flow control is limited to four buffered frames per stream, with a 4 MiB message limit and 4,096 samples per frame. One executor serializes SQLite access. Each worker has at most one outstanding disk operation. A validated frame is committed atomically with both pending counts. Independent delivery tasks post up to 256 frames or roughly 1 MiB per batch. Each destination advances its durable cursor only after HTTP 204. The prune transaction uses the slower cursor. Any transport error or other status retains the batch and retries indefinitely with capped exponential jitter. Stop or crash between remote acceptance and local commit can produce duplicates.

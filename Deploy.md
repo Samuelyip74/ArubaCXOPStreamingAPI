@@ -92,6 +92,7 @@ Set the following values in the file. Replace all example hostnames, addresses a
 | `SITE`, `DATA` | `./site`, `./data` | Same paths on its own disk |
 | `COMPOSE_FILE` | `compose.yaml:.workspace-build/compose.json` | Same Linux Compose file list |
 | `BACKUP_DIR`, `BACKUP_RETENTION_DAYS` | `./data/backups/vmbackup`, `7` | Own local backup disk and same policy |
+| `BACKUP_S3_FULL_INTERVAL_DAYS`, `BACKUP_S3_DAILY_DELTA`, `BACKUP_S3_RETENTION_DAYS` | `7`, `true`, `30` | Same off-host policy |
 | `BACKUP_S3_URI`, `BACKUP_NODE` | Optional `s3://YOUR-BUCKET/telemetry`, `vm1` | Same bucket URI, `vm2` |
 
 All subsequent `docker compose` commands use that file list, including the backup timer. The overlay is created in step 6. **Workspace URLs, OAuth settings and streaming enablement belong in `site/workspaces.json`** for this deployment. The renderer overrides the single-source settings from `.env.example`.
@@ -389,7 +390,9 @@ docker compose up -d --no-deps --force-recreate "$service"
 
 ## 9. Enable scheduled backups and test recovery
 
-On each VM provision `BACKUP_DIR` on a suitably sized persistent filesystem (prefer a separate disk), outside the VictoriaMetrics storage directory. Allow space for seven complete copies plus a staging copy. The job takes a local snapshot backup once per UTC date. To also keep off-host copies, install the AWS CLI on the host, set `BACKUP_S3_URI` and a unique stable `BACKUP_NODE`, and grant the timer's identity list, read, write, multipart-upload and delete permissions scoped to its node prefix. Configure region and any AWS credential settings for the systemd service. Leave the URI empty for local-only operation; loss of that disk can then lose the backups. Install the units from the repository:
+Provision a private, persistent `BACKUP_DIR` on each VM, preferably on a separate disk. The daily full backup bundles the node configuration and database into one compressed ZIP. Set `BACKUP_RETENTION_DAYS` for local cleanup. Allow space for retained ZIPs, an uncompressed snapshot plus its new ZIP during staging, and a temporary full-sized tar during S3 publication.
+
+For S3, install AWS CLI, set the URI and unique node identity above, and configure the systemd service's region and credentials. Grant list, read, write, multipart upload and delete access scoped to the node prefix. The first upload is full. Subsequent uploads contain daily database changes until the next full is due. Keep recovery credentials independently accessible and encrypt backup storage because full copies contain private keys and secrets. See [backup settings and retention](Backup.md#settings). Install the units on both hosts.
 
 ```bash
 cd /opt/cxop
@@ -402,7 +405,7 @@ systemctl list-timers cxop-backup.timer
 stat data/status/backup.success
 ```
 
-Verify a dated local directory for **each VM**, and the matching S3 completion marker if uploads are enabled. Restore one to an empty, isolated directory using the matching vmrestore image, start an isolated reader and query a known historical sample. Back up Grafana’s database, workspace configuration, certificates and bundles separately. Give external Loki its own retention and recovery procedure. [Restore commands and sizing formulas](deploy/RUNBOOK.md)
+Verify a completed `BACKUP_DIR/sets/YYYY-MM-DD.zip` on each VM. On an isolated recovery host, pass the ZIP to `python3 deploy/restore.py --local /path/to/YYYY-MM-DD.zip --output /var/tmp/cxop-recovered` using a new output directory. For S3, verify that the full recovery point and a subsequent daily delta each have a `payload.tar` and a `manifest.json`, then run the [reinstall and recovery drill](Backup.md#recover-after-a-reinstall). Confirm a known sample from after the full snapshot, and check the restored site and Grafana configuration. External Loki has its own recovery procedure.
 
 ## 10. Operate and hand over
 

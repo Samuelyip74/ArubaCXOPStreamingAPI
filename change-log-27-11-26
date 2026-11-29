@@ -78,3 +78,5 @@ Added root .env retention settings for production metrics, emulator metrics and 
 Changed production vmbackup to seven UTC dates of local backups with completion-checked rotation and optional S3 replication, retry and expiration. Added local restore instructions.
 Added Linux Pacemaker active/standby deployment with shared SQLite state, service IP, SBD fencing, opt-in Compose overlay rendering, OCF agent, commissioning and recovery instructions.
 Integrated cluster commissioning, Pacemaker configuration, Grafana login, WSS changes and failover acceptance into Deploy.md and linked the runtime procedure.
+Added daily full configuration and database backups with local rotation, periodic S3 full copies and daily database deltas. Added verified local and S3 chain recovery, retention controls, recovery tests and Backup.md.
+Bundled each daily local full into a single compressed ZIP with automatic extraction and checksum verification during restore. Preserved local retention, pre-upgrade directory restores and S3 full/delta publication.

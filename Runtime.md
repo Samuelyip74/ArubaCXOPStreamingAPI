@@ -99,11 +99,7 @@ The local emulator uses `DEMO_VM_RETENTION_PERIOD=1d` for its two metrics replic
 
 ## Start and verify a database backup
 
-Run on **each production VM**. The existing 02:00 UTC systemd timer (up to 20 minutes of jitter) loads the root `.env`. The backup job writes to `BACKUP_DIR/YYYY-MM-DD` using vmbackup and the local storage snapshot API. The default directory is `./data/backups/vmbackup`. `BACKUP_RETENTION_DAYS=7` keeps today and the preceding six UTC dates. Cleanup runs after a successful local backup, including on a same-day retry. Same-day runs reuse the first completed set. Monitor space for one extra copy during staging.
-
-Set `BACKUP_S3_URI=s3://your-bucket/optional-prefix` and a unique stable `BACKUP_NODE` on each VM to copy these files to `<URI>/cxop-vmbackup/<node>/YYYY-MM-DD/`. An empty URI enables local-only operation. Install AWS CLI on the host and provision its credentials for the systemd service. Unless overridden, an existing `site/backup-credentials` is used as the AWS shared credentials file. Uploads publish the vmbackup completion marker last, then a separate `completed/YYYY-MM-DD` marker. The next run retries unpublished local sets still inside retention. After successful uploads, it expires managed S3 sets and stale partial uploads outside the same window. A bucket with S3 Versioning needs lifecycle rules for noncurrent versions and expired delete markers; Object Lock can delay deletion. Configure lifecycle cleanup for abandoned multipart uploads as well.
-
-On upgrade, existing S3 `BACKUP_ROOT` is recognized when `BACKUP_S3_URI` is absent. Set the new variable explicitly when migrating from other providers. Historical prefixes outside the new managed namespace retain their previous lifecycle. Local rotation continues even if S3 is unreachable. Investigate upload failures within the retention window.
+Each production VM runs `cxop-backup.timer` at 02:00 UTC with up to 20 minutes of jitter. The service loads `/opt/cxop/.env`, takes a full local backup, rotates expired local copies, and publishes any configured S3 recovery points. Use the following commands to run or retry it.
 
 ```bash
 cd /opt/cxop
@@ -114,34 +110,11 @@ stat data/status/backup.success
 systemctl list-timers cxop-backup.timer
 ```
 
-Expect `Result=success`, exit status zero, and a fresh marker. Verify the dated objects exist with the provider’s console or CLI. If the timer is missing, install it using [Deploy.md](Deploy.md#9-enable-scheduled-backups-and-test-recovery). VictoriaMetrics backups cover numeric telemetry. Back up Grafana’s database, configuration, PKI, schema bundles and secrets through your separate protected backup process. Quiesce Grafana or use a SQLite-consistent backup method for its database. External Loki requires its own backup.
+Expect `Result=success`, exit status zero and a fresh success timestamp. Check for the day's local `BACKUP_DIR/sets/YYYY-MM-DD.zip`. The restore script extracts the ZIP and verifies its internal manifest. For a scheduled S3 upload, verify both `payload.tar` and `manifest.json` under the recovery point's prefix. Same-day retries reuse the completed local backup. [Backup settings, storage layout and retry behavior](Backup.md)
 
 ## Restore a backup and prove it can be queried
 
-First run a **restore drill** on an isolated Linux host with Docker, sufficient free space, provider connectivity and a protected credentials file. Use a known completed node/date prefix. The command creates a new empty restore directory. Match the image version to the deployed storage release; the commands below match the current Compose file.
-
-```bash
-read -rp 'Completed S3 backup URI including node and UTC date: ' backup_uri
-read -rp 'Absolute provider credential file path: ' creds
-test -r "$creds" || exit 1
-restore_dir=$(mktemp -d /var/tmp/cxop-restore.XXXXXXXX) || exit 1
-echo "Restore directory: $restore_dir"
-docker run --rm -v "$restore_dir:/restore" -v "$creds:/creds:ro" \
-  victoriametrics/vmrestore:v1.157.0 -storageDataPath=/restore \
-  -credsFilePath=/creds "-src=${backup_uri:?}"
-```
-
-For a **local restore**, use this instead of the S3 restore command. Supply the absolute path of an existing completed date directory. Run on a host with the backup mounted and use a new restore directory for each drill.
-
-```bash
-read -rp 'Absolute path to completed local backup date directory: ' backup_dir
-test -f "$backup_dir/backup_complete.ignore" || exit 1
-restore_dir=$(mktemp -d /var/tmp/cxop-restore.XXXXXXXX) || exit 1
-docker run --rm -v "$backup_dir:/backup:ro" -v "$restore_dir:/restore" \
-  victoriametrics/vmrestore:v1.157.0 -src=fs:///backup -storageDataPath=/restore
-```
-
-Continue only after vmrestore exits successfully. Choose an unused local port. Query a metric known to exist **at a time covered by the backup**.
+Follow the [local or S3 recovery procedure](Backup.md#recover-after-a-reinstall) on an isolated host. Set `restore_dir` to the resulting VictoriaMetrics storage directory, for example `restore_dir=/var/tmp/cxop-recovered/storage`. Use an unused local port and query a known sample at a timestamp covered by the recovery point. For a delta drill, choose a sample newer than the full snapshot.
 
 ```bash
 read -rp 'Source VM retention from its .env (e.g. 365d): ' restore_retention
