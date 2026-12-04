@@ -673,3 +673,7 @@ On a fresh node the portal shows only System Settings and Documentation. Complet
 For the build 13 VirtualBox acceptance run, VM2 and VM1 were imported from the build 10 OVA and each received the build 13 portal update before commissioning. Both obtained DHCP addresses on the Windows Wi-Fi bridge. Choose the replicated laptop pair and commission VM2 first to reproduce this test.
 
 For a fresh build 13 deployment, open `artifacts/virtualbox/1.0.0-build-13/` and double-click **Deploy CXOP Pair.cmd** or **Deploy CXOP Standalone.cmd**. Keep the launchers, PowerShell scripts and `CXOP-Laptop-unsigned.ova` together. The OVA includes build 13. The separate ISO upgrades an existing appliance.
+
+## Offline handover documents
+
+The checkout includes an offline administrator manual at `output/pdf/Administrator-Guide.pdf` and a software requirements specification at `Software-Requirements-Specification.md`. Include both when handing over an installation.

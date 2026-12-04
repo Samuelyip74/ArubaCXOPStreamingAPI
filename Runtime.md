@@ -312,3 +312,7 @@ Before commissioning, runtime bookmarks open System Settings. Documentation rema
 To repeat the build 13 emulator check, sign in to VM1 with the portal password set during first boot. In **Workspace Configuration**, choose **Import workspace**, select `config/emulator/workspaces.json`, then choose **Import workspaces**. Open **Schools in Grafana** with the Grafana credential and select school 1. In the acceptance run, **Total APs** displayed **4** for school 1, and Grafana returned 12 APs across three schools.
 
 A fresh import of the build 13 OVA starts in System Settings with the first-boot wizard. Open Documentation to check the build identifier before commissioning.
+
+## Offline operator reference
+
+Open `output/pdf/Administrator-Guide.pdf` from the checkout for a searchable snapshot of the installed guide and its runbooks. Check the snapshot date before following a release-specific procedure.
