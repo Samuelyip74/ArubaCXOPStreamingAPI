@@ -185,12 +185,17 @@ async def collect(cfg: Capture, topic: str, store: Store, db: Outbox,
         try:
             credential = await cfg.credential.get()
             url, headers = cfg.streams[topic].connection(credential)
+            idle = getattr(cfg, "idle_timeout_seconds", None)
             async with DirectConnection(url, ssl=tls, additional_headers=headers, max_size=4 << 20,
-                               max_queue=4, proxy=None, compression=None, close_timeout=3) as ws:
+                               max_queue=4, proxy=None, compression=None, close_timeout=3,
+                               ping_interval=None if idle else 20) as ws:
                 forbidden_retries = 0
                 m.connected.labels(topic).set(1)
                 check = time.monotonic() + 5
+                opened = time.monotonic()
                 while True:
+                    if idle and time.monotonic() - max(opened, last[0] or opened) >= idle:
+                        break
                     if time.monotonic() >= check:
                         if await cfg.credential.get() != credential:
                             break
@@ -278,7 +283,9 @@ async def monitor(store: Store, db: Outbox, success: Path) -> None:
             m.disk.inc(journal.stat().st_size)
         except FileNotFoundError:
             pass
-        m.free.set(shutil.disk_usage(db.path.parent).free)
+        usage = shutil.disk_usage(db.path.parent)
+        m.free.set(usage.free)
+        m.total.set(usage.total)
         m.backup.set(success.stat().st_mtime if success.exists() else 0)
         await asyncio.sleep(5)
 
@@ -356,7 +363,7 @@ async def main() -> None:
     tls = ssl.create_default_context(cafile="/pki/ca.crt")
     tls.load_cert_chain("/pki/client.pem")
     store = Store()
-    # The Linux deployment has one writer pair per local queue, including during rollouts.
+    # Only one collector may own a workspace queue, including during rollouts.
     import fcntl
     lock = Path("/data/collector.lock").open("a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

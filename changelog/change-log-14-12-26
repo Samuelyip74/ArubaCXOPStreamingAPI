@@ -1,0 +1,13 @@
+## Single shared production database
+
+Added opt-in Pacemaker ownership of one VictoriaMetrics database, UUID checks for three iSCSI volumes, one delivery cursor and a drained-outbox conversion tool. Added weighted queue limits, capacity and age alerts, owner-only filesystem backups and migration, recovery and sizing guidance for the 120 TB plan. Existing replica and emulator modes remain available.
+
+Workspace updates now reject omitted or null shared-storage settings on a shared deployment. Isolated the emulator server import so appliance and emulator tests run together.
+
+## Verified incremental iSCSI backups
+
+Added one 30-day chain on a separate cluster-owned backup filesystem, daily file and dependency verification, automatic retry, replacement fulls for damaged chains and cleanup after verified publication. Added exact-date restore, rollover and corruption tests, operator guidance and a release note. Replica ZIP and S3 workflows remain available.
+
+## Native VictoriaMetrics A/B rotation
+
+Made native incremental backups the shared default. Added verified staging, 30-day full rotation, automatic replacement on damaged dependencies, latest-image restore and failure tests. Kept legacy chains selectable. Updated packaging, deployment, runtime and recovery guides. Verified a Docker restore across both slots.

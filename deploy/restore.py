@@ -1,4 +1,4 @@
-"""Recover a full Grafana for Aruba Streaming API backup and its daily database deltas to a new directory."""
+"""Recover a shared filesystem chain, replica full or S3 chain to a new directory."""
 import argparse
 import json
 import os
@@ -54,7 +54,7 @@ def replay(store, work, base, through):
     return base, parent
 
 
-def materialize(source, output):
+def restore_configuration(source, output):
     config = source / "configuration"
     for name in ("project", "site"):
         target = output / name
@@ -67,6 +67,10 @@ def materialize(source, output):
         shutil.copyfile(config / "grafana.db", grafana / "grafana.db")
     if (source / "queues").exists():
         shutil.copytree(source / "queues", output / "state", dirs_exist_ok=True)
+
+
+def materialize(source, output):
+    restore_configuration(source, output)
     storage = output / "storage"
     storage.mkdir()
     backup.command("docker", "run", "--rm", "-v", f"{source / 'vm'}:/backup:ro", "-v",
@@ -74,17 +78,56 @@ def materialize(source, output):
                    "-src=fs:///backup", "-storageDataPath=/restore")
 
 
+def restore_chain(root, through, work, result):
+    import fcntl
+    with (root / ".lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        directory, points = backup.chains.load(root / "chains")
+        files, sources = backup.chains.verify_chain(directory, points, through)
+        # Resolve versions in order, then copy only the selected versions. Never hardlink
+        # a writable database to its recovery media or stage a second copy of the database.
+        for key, source in sources.items():
+            dest = result / "storage" / key[3:] if key.startswith("vm/") else work / key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, dest)
+            if backup.digest(dest) != files[key]:
+                raise ValueError(f"Restore verification failed for {key}")
+        restore_configuration(work, result)
+        return through or max(points)
+
+
 def restore(args):
     os.umask(0o077)
     target = args.output.absolute()
     if target.exists() or target.is_symlink():
         raise ValueError("Choose a new recovery output directory")
+    native = getattr(args, "native", None)
+    if native and (args.full or args.through or args.node or target.resolve().is_relative_to(native.resolve())):
+        raise ValueError("Use --native with a separate output directory and no date or node selector")
     if args.local and (args.full or args.through):
-        raise ValueError("--full and --through select S3 recovery dates")
+        raise ValueError("Use --chain or --s3 to select a recovery date")
+    chain = getattr(args, "chain", None)
+    if chain and (args.full or args.node or target.resolve().is_relative_to(chain.resolve())):
+        raise ValueError("Use --chain with a separate output path and optional --through date")
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         work = Path(tmp)
         result = work / "result"
         result.mkdir()
+        if native:
+            import fcntl
+            with (native / ".lock").open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                path, record = backup.rotation.load(native / "native")
+                backup.rotation.verify(path, record)
+                materialize(path / "payload", result)
+                result.rename(target)
+            print(f"Recovered {record['slot']} from {record['date']} to {target}")
+            return
+        if chain:
+            day = restore_chain(chain, args.through, work, result)
+            result.rename(target)
+            print(f"Recovered shared database and configuration for {day} to {target}")
+            return
         if args.local:
             source = args.local.resolve()
             if source.is_file():
@@ -128,9 +171,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--local", type=Path, help="local full backup ZIP or legacy full backup directory")
+    source.add_argument("--native", type=Path, help="shared backup root with native/CURRENT and .lock")
+    source.add_argument("--chain", type=Path, help="shared backup root containing chains/ and .lock")
     source.add_argument("--s3", help="original BACKUP_S3_URI")
     parser.add_argument("--node", help="original BACKUP_NODE")
     parser.add_argument("--full", help="select a specific S3 full backup date")
-    parser.add_argument("--through", help="latest eligible UTC date, inclusive")
+    parser.add_argument("--through", help="exact UTC date for --chain, latest eligible UTC date for S3")
     parser.add_argument("--output", required=True, type=Path, help="new directory on recovery disk")
     restore(parser.parse_args())

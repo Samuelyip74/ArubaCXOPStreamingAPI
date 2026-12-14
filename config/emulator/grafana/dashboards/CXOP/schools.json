@@ -129,7 +129,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "WITH (roster=group by(site_id,ap)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), reporting=group by(ap)(present_over_time({workspace=\"$workspace\",__name__=~\"ap_demo_cpu_utilization_percent|ap_demo_memory_utilization_percent|ap_stream_radio_channel_utilization_percent\"}[15m]))) (count by(site_id)(roster unless on(ap) reporting) or 0*count by(site_id)(roster))",
+          "expr": "WITH (roster=group by(site_id,ap)(cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\"}), reporting=group by(ap)(present_over_time({workspace=\"$workspace\",__name__=~\"ap_(demo|stream)_cpu_utilization_percent|ap_(demo|stream)_memory_utilization_percent|ap_stream_radio_channel_utilization_percent\"}[15m]))) (count by(site_id)(roster unless on(ap) reporting) or 0*count by(site_id)(roster))",
           "instant": true,
           "range": false,
           "legendFormat": ""

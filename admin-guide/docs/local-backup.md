@@ -2,7 +2,9 @@
 title: Local Backup and Restore
 ---
 
-Use a local ZIP to recover the configuration and telemetry database captured on one node on a specific UTC date. For shared-state recovery in a Pacemaker deployment, select a backup taken while the source node owned the shared volume.
+For one shared VictoriaMetrics database, [native A/B rotation](runbooks/Backup.md#shared-database-backups) updates the latest backup incrementally and switches slots after a verified full every 30 days. Only legacy chain mode supports selecting an earlier date.
+
+For two replicas use a local ZIP to recover the configuration and telemetry database captured on one node on a specific UTC date. For shared-state recovery in a Pacemaker deployment, select a backup taken while the source node owned the shared volume.
 
 | Recovery input | Selection criterion |
 |---|---|

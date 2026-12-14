@@ -1,21 +1,31 @@
 #!/usr/bin/python3
 """Pacemaker OCF agent for the single active Grafana for Aruba Streaming API Compose workload."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path("/opt/cxop")
+sys.path.insert(0, str(ROOT / "deploy"))
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from shared import OWNER, require_mounts, validate_volumes
 MOUNT = Path("/srv/cxop-ha")
 OVERLAY = ".workspace-build/compose.json"
-LABEL = "io.cxop.ha=active"
+COMPONENT = os.environ.get("OCF_RESKEY_component", "active")
 NOT_RUNNING = 7
 METADATA = """<?xml version="1.0"?>
 <resource-agent name="stack" version="1.0">
 <version>1.0</version>
 <longdesc lang="en">All workspace collectors and Grafana on the exclusively mounted telemetry data volume.</longdesc>
 <shortdesc lang="en">Active Grafana for Aruba Streaming API services</shortdesc>
-<parameters/>
+<parameters>
+<parameter name="component" unique="0" required="0">
+<longdesc lang="en">Use database only for the separate shared VictoriaMetrics resource.</longdesc>
+<shortdesc lang="en">active or database</shortdesc>
+<content type="string" default="active"/>
+</parameter>
+</parameters>
 <actions>
 <action name="start" timeout="240s"/>
 <action name="stop" timeout="180s"/>
@@ -30,29 +40,51 @@ def docker(*args: str) -> str:
     return subprocess.check_output(["docker", *args], cwd=ROOT, text=True).strip()
 
 
+def configuration():
+    return json.loads((ROOT / OVERLAY).read_text())
+
+
+def check_mounts():
+    overlay = configuration()
+    if "x-cxop-shared" in overlay:
+        require_mounts(overlay["x-cxop-shared"], ("state", "queue", "database")
+                       if COMPONENT == "database" else ("state", "queue"))
+    elif not MOUNT.is_mount():
+        raise ValueError("cluster filesystem is not mounted")
+
+
 def expected() -> set[str]:
-    specs = json.loads((ROOT / OVERLAY).read_text())["services"]
+    overlay = configuration()
+    specs = overlay["services"]
     names = {name for name in specs if name == "grafana" or name.startswith("collector")}
     if not {"grafana", "collector"} <= names:
         raise ValueError("missing cluster services")
+    if COMPONENT not in ("database", "active"):
+        raise ValueError("unknown cluster component")
+    if "x-cxop-shared" in overlay:
+        validate_volumes(overlay["x-cxop-shared"])
+        names.add("gateway")
+        if COMPONENT == "database":
+            names = {"storage"}
+    elif COMPONENT == "database" or "ha-active" in specs["storage"].get("profiles", []):
+        raise ValueError("missing shared storage configuration")
     for name in names:
         spec = specs[name]
         if (spec.get("profiles") != ["ha-active"] or spec.get("restart") != "no"
-                or spec.get("labels", {}).get("io.cxop.ha") != "active"):
+                or spec.get("labels", {}).get("io.cxop.ha") != COMPONENT):
             raise ValueError("render both nodes with --ha-service-host before starting")
     return names
 
 
 def running() -> list[str]:
-    return docker("ps", "-q", "--filter", f"label={LABEL}").split()
+    return docker("ps", "-q", "--filter", f"label=io.cxop.ha={COMPONENT}").split()
 
 
 def monitor() -> int:
     ids = running()
     if not ids:
         return NOT_RUNNING
-    if not MOUNT.is_mount():
-        return 1
+    check_mounts()
     # Fetch only health and service name; container environments include credentials.
     fmt = '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.Health.Status}}'
     states = [line.split() for line in docker("inspect", "--format", fmt, *ids).splitlines()]
@@ -71,18 +103,29 @@ def main(action: str) -> int:
     if action in ("monitor", "status"):
         return monitor()
     if action == "stop":
+        if COMPONENT == "database":
+            # Prevent a snapshot or one-shot Compose container from holding the LUN on a move.
+            OWNER.unlink(missing_ok=True)
+            subprocess.run(["systemctl", "stop", "cxop-backup.service"], check=True)
+            jobs = docker("ps", "-q", "--filter", "label=io.cxop.snapshot=shared").split()
+            if jobs:
+                docker("stop", "--time", "40", *jobs)
         # Include old labelled services even if a new manifest has removed them.
         ids = running()
         if ids:
             docker("stop", "--time", "40", *ids)
         return 1 if running() else 0
     if action == "start":
-        if not MOUNT.is_mount():
-            raise ValueError("cluster filesystem is not mounted")
+        check_mounts()
         names = expected()
+        wait = "780" if COMPONENT == "database" else "150"
         docker("compose", "-f", "compose.yaml", "-f", OVERLAY, "--profile", "ha-active",
-               "up", "-d", "--no-deps", "--wait", "--wait-timeout", "150", *sorted(names))
-        return 0 if monitor() == 0 else 1
+               "up", "-d", "--no-deps", "--wait", "--wait-timeout", wait, *sorted(names))
+        if monitor() != 0:
+            return 1
+        if COMPONENT == "database":
+            OWNER.touch()
+        return 0
     return 3
 
 

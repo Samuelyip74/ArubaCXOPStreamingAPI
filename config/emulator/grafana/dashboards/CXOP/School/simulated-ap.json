@@ -165,7 +165,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ap_demo_cpu_utilization_percent{workspace=\"$workspace\"} * on(ap) group_left(site,ap_name) cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"}",
+          "expr": "{__name__=~\"ap_(demo|stream)_cpu_utilization_percent\",workspace=\"$workspace\"} * on(ap) group_left(site,ap_name) cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"}",
           "legendFormat": "{{ap_name}}"
         }
       ],
@@ -217,7 +217,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "ap_demo_memory_utilization_percent{workspace=\"$workspace\"} * on(ap) group_left(site,ap_name) cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"}",
+          "expr": "{__name__=~\"ap_(demo|stream)_memory_utilization_percent\",workspace=\"$workspace\"} * on(ap) group_left(site,ap_name) cxop_inventory_ap_info{workspace=\"$workspace\",site_id=\"$site\",ap=\"$name\"}",
           "legendFormat": "{{ap_name}}"
         }
       ],

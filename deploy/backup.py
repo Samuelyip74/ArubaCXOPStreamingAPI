@@ -1,4 +1,5 @@
-"""Daily full snapshots and S3 recovery chains. Run on the Linux Compose host."""
+"""Native A/B backups, legacy shared chains or replica snapshots on the Linux Compose host."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -14,6 +16,11 @@ import tarfile
 import tempfile
 import zipfile
 from urllib.parse import urlsplit
+
+if __package__:
+    from . import chains, rotation, shared
+else:
+    import chains, rotation, shared
 
 OWNED = ".cxop-vmbackup.ignore"
 COMPLETE = "backup_complete.ignore"
@@ -45,6 +52,15 @@ def sqlite_copy(source, dest):
             src.backup(dst)
 
 
+def overlay_services():
+    overlay = Path(".workspace-build/compose.json")
+    if ".workspace-build/compose.json" in os.environ.get("COMPOSE_FILE", "").split(":"):
+        return json.loads(overlay.read_text())
+    if overlay.is_file() and "x-cxop-shared" in json.loads(overlay.read_text()):
+        raise ValueError("shared storage backup requires the generated Compose overlay")
+    return {}
+
+
 def capture_config(stage, data, site):
     files = [".env", "config/production"]
     if Path(".workspace-build").exists():
@@ -62,21 +78,25 @@ def capture_config(stage, data, site):
             "--exclude=./grafana/.le-a", "--exclude=./grafana/.le-b", "--exclude=./grafana/.le-stage-*",
             "-cf", config / "site.tar", "-C", site, "--", ".")
 
-    overlay = Path(".workspace-build/compose.json")
-    ha = (overlay.is_file() and ".workspace-build/compose.json" in os.environ.get("COMPOSE_FILE", "")
-          and "ha-active" in json.loads(overlay.read_text())["services"]["grafana"].get("profiles", []))
-    state = Path("/srv/cxop-ha") if ha else data
+    overlay = overlay_services()
+    ha = bool(overlay and "ha-active" in overlay["services"]["grafana"].get("profiles", []))
+    state = shared.ROOTS["state"] if ha else data
+    queues = state
+    if "x-cxop-shared" in overlay:
+        shared.require_mounts(overlay["x-cxop-shared"], shared.ROOTS)
+        queues = shared.ROOTS["queue"]
     available = not ha or state.is_mount()
     if available:
         grafana = state / "grafana/grafana.db"
         if grafana.is_file():
             sqlite_copy(grafana, config / "grafana.db")
-        for queue in [state / "outbox/outbox.sqlite", *state.glob("workspaces/*/outbox/outbox.sqlite")]:
+        for queue in [queues / "outbox/outbox.sqlite", *queues.glob("workspaces/*/outbox/outbox.sqlite")]:
             if queue.is_file():
-                sqlite_copy(queue, stage / "queues" / queue.relative_to(state))
+                sqlite_copy(queue, stage / "queues" / queue.relative_to(queues))
         if ha and not state.is_mount():
             raise RuntimeError("HA shared state moved during backup")
-    (config / "state.json").write_text(json.dumps({"ha": ha, "shared_state_available": available}))
+    (config / "state.json").write_text(json.dumps({"ha": ha, "shared_state_available": available,
+                                                  "shared_database": "x-cxop-shared" in overlay}))
 
 
 def inventory(files, full):
@@ -123,6 +143,105 @@ def production_snapshot(stage, data, site):
     if not (stage / "vm" / COMPLETE).is_file():
         raise RuntimeError("vmbackup did not complete")
     capture_config(stage, data, site)
+
+
+def snapshot_api(operation):
+    raw = subprocess.check_output(["docker", "compose", "exec", "-T", "storage", "wget", "-qO-",
+                                   "http://127.0.0.1:8428/snapshot/" + operation])
+    result = json.loads(raw)
+    if result.get("status") != "ok":
+        raise RuntimeError("VictoriaMetrics snapshot operation failed")
+    return result
+
+
+def snapshot_files(storage, name):
+    # The native snapshot contains relative links into data/*/snapshots/<name>.
+    # Resolve only those links and never archive the live data tree.
+    root = storage / "snapshots" / name
+    if not root.is_dir() or root.is_symlink() or not (root / "data").is_dir():
+        raise RuntimeError("Incomplete VictoriaMetrics snapshot")
+    for folder, dirs, names in root.walk(follow_symlinks=True, on_error=chains.walk_error):
+        for child in dirs + names:
+            path = folder / child
+            if path.is_symlink():
+                target = path.resolve(strict=True)
+                if (child not in dirs or not target.is_relative_to(storage)
+                        or target.parts[-2:] != ("snapshots", name) or target == root):
+                    raise ValueError(f"Unexpected VictoriaMetrics snapshot link {path}")
+        for child in names:
+            path = folder / child
+            if not path.is_file():
+                raise ValueError(f"Invalid snapshot file {path}")
+            yield "vm/" + path.relative_to(root).as_posix(), path
+
+
+def capture_state(payload, data, site):
+    capture_config(payload, data, site)
+    files = {key: digest(path) for key, path in chains.payload_files(payload).items()
+             if not key.startswith("vm/")}
+    services = overlay_services()["services"]
+    required = {"configuration/grafana.db"}
+    for service, spec in services.items():
+        if service.startswith("collector"):
+            scope = spec["environment"]["CXOP_WORKSPACE"]
+            required.add(f"queues/workspaces/{scope}/outbox/outbox.sqlite")
+    if not required <= files.keys():
+        raise RuntimeError("Missing Grafana or workspace state, refusing incomplete backup")
+    return files
+
+
+def capture_native(payload, current, root, data, site):
+    state = capture_state(payload, data, site)
+    name = snapshot_api("create")["snapshot"]
+    if not re.fullmatch(r"[0-9]{14}-[0-9A-Fa-f]+", name):
+        raise RuntimeError("Unexpected snapshot identifier")
+    print(f"Reading VictoriaMetrics snapshot {name}", flush=True)
+    try:
+        source = dict(snapshot_files(data / "storage", name))
+        dest = (payload / "vm").relative_to(root).as_posix()
+        # Override the service's automatic snapshot URL to keep this same snapshot
+        # available for verification. Drop DAC override so linked chunks stay read-only.
+        command("docker", "compose", "run", "--rm", "-T", "--no-deps", "--cap-drop", "ALL",
+                "--label", "io.cxop.snapshot=shared",
+                "--entrypoint", "/vmbackup-prod", "backup", "-storageDataPath=/storage",
+                f"-snapshotName={name}", f"-dst=fs:///backups/{dest}")
+        return rotation.validate_capture(payload, source, current, state)
+    finally:
+        snapshot_api("delete?snapshot=" + name)
+
+
+def capture_increment(payload, previous, data, site):
+    files = capture_state(payload, data, site)
+    for key in files:
+        if previous.get(key) == files[key]:
+            (payload / key).unlink()
+
+    def transfer(item):
+        key, source = item
+        dest = payload / key
+        # Stream new parts directly to backup storage. No second full-sized staging copy.
+        if key in previous and digest(source) == previous[key]:
+            return key, previous[key]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        sha = hashlib.sha256()
+        with source.open("rb") as src, dest.open("xb") as out:
+            while chunk := src.read(4 << 20):
+                sha.update(chunk)
+                out.write(chunk)
+        return key, sha.hexdigest()
+
+    name = snapshot_api("create")["snapshot"]
+    if not re.fullmatch(r"[0-9]{14}-[0-9A-Fa-f]+", name):
+        raise RuntimeError("Unexpected snapshot identifier")
+    print(f"Reading VictoriaMetrics snapshot {name}", flush=True)
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            files.update(pool.map(transfer, snapshot_files(data / "storage", name)))
+        if not any(key.startswith("vm/data/") for key in files):
+            raise RuntimeError("Refusing an empty telemetry snapshot")
+    finally:
+        snapshot_api("delete?snapshot=" + name)
+    return files
 
 
 def local_backup(root, today, data, site, snapshot=production_snapshot):
@@ -247,15 +366,42 @@ def main(snapshot=production_snapshot, store_factory=None):
     data = Path(os.environ["DATA"]).resolve()
     site = Path(os.environ.get("SITE", "./site")).resolve()
     root = Path(os.environ.get("BACKUP_DIR") or data / "backups/vmbackup").resolve()
+    overlay = overlay_services()
+    status = data / "status"
+    uri = os.environ.get("BACKUP_S3_URI", os.environ.get("BACKUP_ROOT", ""))
+    if "x-cxop-shared" in overlay:
+        if not shared.OWNER.is_file():
+            print("Skipping backup on non-owner")
+            return
+        shared.require_mounts(overlay["x-cxop-shared"], shared.ROOTS)
+        backup_uuid = os.environ.get("BACKUP_FS_UUID")
+        if backup_uuid in overlay["x-cxop-shared"].values():
+            raise ValueError("Backup requires a separate filesystem")
+        shared.require_device(shared.BACKUP, backup_uuid)
+        if (uri or not shared.BACKUP.is_mount() or root != shared.BACKUP / "vmbackup"
+                or data != shared.ROOTS["database"]):
+            raise ValueError("shared database requires mounted /srv/cxop-backup, matching DATA and no S3")
+        status = shared.ROOTS["state"] / "status"
     for source in [site, data / "storage", Path("config/production").resolve(), Path(".workspace-build").resolve()]:
         if root.is_relative_to(source) or source.is_relative_to(root):
             raise ValueError("Backup directory overlaps a backup source")
     root.mkdir(parents=True, exist_ok=True)
     today = datetime.now(timezone.utc).date()
     cutoff = today - timedelta(days=positive("BACKUP_RETENTION_DAYS", 7) - 1)
-    uri = os.environ.get("BACKUP_S3_URI", os.environ.get("BACKUP_ROOT", ""))
     with (root / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if "x-cxop-shared" in overlay:
+            mode = os.environ.get("BACKUP_SHARED_MODE", "native-ab")
+            if mode == "native-ab":
+                rotation.run(root / "native", today,
+                             lambda payload, current: capture_native(payload, current, root, data, site))
+            elif mode == "chain":
+                chains.run(root / "chains", today,
+                           lambda payload, previous: capture_increment(payload, previous, data, site))
+            else:
+                raise ValueError("BACKUP_SHARED_MODE must be native-ab or chain")
+            (status / "backup.success").touch()
+            return
         sets = root / "sets"
         sets.mkdir(exist_ok=True)
         local_backup(sets, today, data, site, snapshot)
@@ -283,8 +429,13 @@ def main(snapshot=production_snapshot, store_factory=None):
             for base in sorted({b for b, _ in dates} - {dates[-1][0]}):
                 if max(day for b, day in dates if b == base) < str(remote_cutoff):
                     store.expire(base)
-        (data / "status/backup.success").touch()
+        (status / "backup.success").touch()
 
 
 if __name__ == "__main__":
+    def cancel_job(signum, frame):
+        # Let native snapshot and staging cleanup run during a Pacemaker stop.
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, cancel_job)
     main()

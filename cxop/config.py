@@ -31,6 +31,7 @@ class Capture:
     client_snr: bool = False
     client_detail: bool = False
     ap_reporting: dict | None = None
+    idle_timeout_seconds: int | None = None
 
 
 def capture(config_dir: Path, credential: Credential | None = None) -> Capture:
@@ -52,6 +53,9 @@ def capture(config_dir: Path, credential: Credential | None = None) -> Capture:
     ):
         raise ValueError("missing approved decoder")
     first, maximum = cfg["reconnect"]["initial_seconds"], cfg["reconnect"]["max_seconds"]
+    idle = cfg["reconnect"].get("idle_timeout_seconds")
+    if idle is not None and (type(idle) is not int or not 30 <= idle <= 3600):
+        raise ValueError("stream idle timeout")
     if type(first) is not int or type(maximum) is not int or not 1 <= first <= maximum <= 300:
         raise ValueError("reconnect range")
     if credential is None:
@@ -77,7 +81,7 @@ def capture(config_dir: Path, credential: Credential | None = None) -> Capture:
         raise ValueError("AP reporting requires AP monitoring and millisecond timestamps")
     return Capture(release, streams, credential, first, maximum, units, inventory,
                    workspace_id(workspace) if workspace else "", "client_measurements" in cfg, client.get("frame_counters") == "cumulative",
-                   client.get("snr_unit") == "dB", client.get("detail_table", False), reporting)
+                   client.get("snr_unit") == "dB", client.get("detail_table", False), reporting, idle)
 
 
 def ap_identity(directory: Path, cfg: dict) -> dict[str, str] | DiscoveredAPs:
@@ -97,9 +101,14 @@ def ap_identity(directory: Path, cfg: dict) -> dict[str, str] | DiscoveredAPs:
 
 def targets() -> dict[str, str]:
     result = {}
-    names = ("vm1",) if os.getenv("CXOP_STANDALONE") == "true" else ("vm1", "vm2")
+    if "CXOP_SHARED_HOST" in os.environ:
+        if os.getenv("CXOP_STANDALONE") == "true":
+            raise ValueError("conflicting storage modes")
+        names = ("shared",)
+    else:
+        names = ("vm1",) if os.getenv("CXOP_STANDALONE") == "true" else ("vm1", "vm2")
     for name in names:
-        host = os.environ[f"{name.upper()}_HOST"]
+        host = os.environ["CXOP_SHARED_HOST" if name == "shared" else f"{name.upper()}_HOST"]
         if not host or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789.-" for c in host):
             raise ValueError("target DNS name")
         result[name] = secure_url(f"https://{host}:8443/api/v1/import/prometheus", "https")

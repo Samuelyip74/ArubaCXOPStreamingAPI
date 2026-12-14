@@ -1,6 +1,81 @@
 # Grafana for Aruba Streaming API backup and recovery
 
-Select a recovery source according to the required configuration and database dates. Each node creates an independent recovery history.
+For two-replica deployments each node creates an independent recovery history. Select a recovery source according to the required configuration and database dates.
+
+## Shared database backups
+
+Use [one shared backup LUN](Deploy.md#attach-one-shared-backup-lun) with Pacemaker and the same filesystem UUID on both hosts. The backup volume follows the database owner. Keep `BACKUP_S3_URI=` empty. The service checks ownership and all four mounts before writing. The standby skips capture. Never manufacture the owner marker in `/run`.
+
+### Native A/B rotation
+
+The default `BACKUP_SHARED_MODE=native-ab` keeps **one latest verified recovery point**. A and B alternate as destinations for independent full backups. Daily updates replace the previous point. There is no daily replay or date selector.
+
+| UTC day | Action |
+|---|---|
+| 1 | Create a full in Backup A |
+| 2–30 | Update A incrementally with native `vmbackup` |
+| 31 | Create a fresh full in B. Retire A after B passes verification and becomes current |
+| 32–60 | Update B incrementally |
+| 61 | Create the next full in A and repeat |
+
+The timer starts at 02:00 UTC with up to 20 minutes of jitter. Rotation counts elapsed UTC dates from the successful full. Missed runs do not postpone a due full. A same-day rerun verifies the published point. The shared service retries failures after 15 minutes, subject to four starts in two hours.
+
+The owner stages each run under `native/backup-A/<generation>` or `native/backup-B/<generation>` on the same ext4 filesystem. Incrementals hard-link read-only immutable chunks into a new directory. Native `vmbackup` reconciles it with a live snapshot. Mutable metadata, configuration, Grafana and workspace outboxes are captured afresh. Before publication the job checks completion markers, snapshot coverage and SHA-256 hashes against the source or previously verified hashes. A damaged manifest or failed reuse check triggers a fresh full. An ordinary transfer failure leaves the published generation in place. Only after an atomic `native/CURRENT` switch and readback does cleanup remove superseded managed backups.
+
+Protect the repository and both hosts' credentials independently. Checksums detect corruption but cannot authenticate a rewritten repository. Daily verification reads the entire resulting backup. Reading 75 TB over one 10 Gb/s path alone takes at least 16.7 hours at line rate. Full copies and verification can span multiple timer windows. Measure readback, compaction churn, snapshot space and recovery time on the actual SAN before committing to a daily recovery objective.
+
+### Restore the latest native backup
+
+Run as root on the owner outside the backup window or use a protected copy including `.lock` and `native/` on an isolated host. Use Linux, Python 3.12+, Docker, GNU tar and the matching release. Provide a fresh output path on a separate disk with space for the entire restored database.
+
+```bash
+cd /opt/cxop
+repo=/srv/cxop-backup/vmbackup
+python3 -m json.tool "$repo/native/CURRENT"
+python3 deploy/restore.py --native "$repo" --output /var/tmp/cxop-recovered
+```
+
+The command takes a shared lock, verifies all files and runs `vmrestore:v1.157.0` on the selected image. Check `state.json`, Grafana and the workspace queues. Query a recent sample with the [isolated reader](Runtime.md#restore-a-backup-and-prove-it-can-be-queried) before using the shared volume placement steps below. Never restore over a running database.
+
+### Legacy incremental chains
+
+Select `BACKUP_SHARED_MODE=chain` on both hosts to continue date-addressable file backups. Native rotation leaves these chains untouched. The following table and `--through` procedure apply only to this legacy mode.
+
+| UTC day | Recovery point |
+|---|---|
+| 1 | Verified full containing native VictoriaMetrics snapshot files, Grafana, workspace outboxes and configuration |
+| 2–30 | Only files changed or added since the previous successful point, with deletions reflected in the inventory |
+| 31 | Independent full. The previous recovery dates expire only after verification and publication |
+| 32–60 | Incrementals based on Day 31 |
+| 61 | Next independent full |
+
+The timer runs at 02:00 UTC with up to 20 minutes of jitter. The full interval counts elapsed UTC dates from the successful base. If a scheduled day was missed, the next incremental covers changes since the last success. A missed date cannot be selected. Failure of a due full leaves the old chain available and the next attempt still requires a full. This policy does not guarantee 30 days of history immediately after rollover.
+
+Each run verifies the active chain before extending it. The checked index lists SHA-256 manifest digests. Each manifest binds its UTC date, base, parent digest and complete file inventory. The reader checks the exact changed file list and hashes every required payload. Missing or corrupt dependencies trigger a replacement full. Transient I/O errors fail the job. The service retries after 15 minutes with up to four starts per two-hour window. Configure independent alerts for service failures and low space.
+
+The job flushes staged data and verifies it before atomically replacing `chains/CURRENT`. Only tagged old chains are eligible for automatic deletion. Failed publication preserves the previous recovery points. Repeating a successful day verifies the existing chain. Legacy ZIPs have separate retention and remain readable with `--local`. Keep independent copies of both hosts' credentials and configuration. The chain captures the active host's files.
+
+Allow room for the entire current chain, a replacement full, SQLite working copies and filesystem reserves. Each changed file is stored in full, including rewritten VictoriaMetrics parts and changed SQLite databases. Benchmark daily source reads, chain verification and rollover on the actual SAN. A small amount of new telemetry can cause large incremental writes. Protect the volume from unauthorized modification. Checksums detect corruption but do not authenticate a maliciously rewritten repository.
+
+### Restore a shared recovery point
+
+Use an isolated Linux recovery host with the matching release, Python 3.12+ and GNU tar. Use a protected copy of the backup root, including `.lock` and the entire `chains/` tree, or run on the owner outside the backup window to a separate disk. Never mount the live ext4 volume on another host. Run as root for configuration ownership and ACLs.
+
+```bash
+cd /opt/cxop
+repo=/srv/cxop-backup/vmbackup
+python3 -m json.tool "$repo/chains/CURRENT"
+read -rp 'UTC date listed in index.points (YYYY-MM-DD): ' point
+python3 deploy/restore.py --chain "$repo" --through "$point" --output /var/tmp/cxop-recovered
+```
+
+Omit `--through` for the latest successful point. The command verifies the full and each linked incremental through the exact requested date, resolves files in order and copies the selected versions to a new output directory. An earlier point can be recovered even if a later payload is broken. A missing date or failed verification aborts before publication. Legacy chains use snapshot files directly and require no vmrestore conversion.
+
+### Shared volume placement for both modes
+
+Check `shared_database` in the recovered `state.json`. Query a sample newer than the full using the [isolated reader](Runtime.md#restore-a-backup-and-prove-it-can-be-queried). With the group stopped and volumes exclusively mounted for recovery, place `storage/` at `/srv/cxop-data/storage`, `state/grafana/` at `/srv/cxop-ha/grafana` and `state/workspaces/` at `/srv/cxop-queue/workspaces`. Preserve old directories for rollback. Restore ownership, review node-specific settings and rerender with current UUIDs before cluster startup. A shared outbox already has a single cursor and needs no conversion.
+
+## Replica recovery points
 
 | Recovery source | Configuration restored | Database restored |
 |---|---|---|

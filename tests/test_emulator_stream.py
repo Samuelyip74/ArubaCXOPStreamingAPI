@@ -8,7 +8,7 @@ from cxop.schema import Invalid, decode
 root = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(root / "emulator"), str(root / "schemas/3.0.4.4/generated"), *sys.path]):
     from adapter import EVENT, INFO, RADIO, RADIO_INFO, release
-    from server import frame
+    from emulator.server import frame
     from demo_oauth import Tokens
     from ap_v1alpha1_pb2 import APInfo
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the shared backup timer only on the Pacemaker backup volume owner
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemctl start cxop-backup.timer
+ExecStop=/usr/bin/systemctl stop cxop-backup.timer cxop-backup.service
+TimeoutStopSec=180

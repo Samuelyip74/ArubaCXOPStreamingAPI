@@ -6,8 +6,42 @@ Use these procedures on a commissioned production pair. Run commands from `/opt/
 
 | Environment | Service control |
 |---|---|
+| Shared database HA | Pacemaker owns the three filesystems, floating address, collectors, gateway, Grafana and VictoriaMetrics. Follow [shared database operations](#shared-database-operations). |
 | Pacemaker | Manage Grafana and collectors through the cluster resource group. Manage storage and the gateway on each node with Compose. |
 | Manual promotion | Apply the host role in the private `.env` and verify peer state before enabling capture. |
+
+## Shared database operations
+
+These commands replace replica operations for the [shared database installation](Deploy.md#shared-database-installation). On both nodes inspect placement. Exactly one host should own all three filesystems and both container labels in steady state. Compare UUIDs against `site/shared-storage.json`. The standby should show no active services or mounts for these paths.
+
+```bash
+cd /opt/cxop
+pcs status --full
+for path in /srv/cxop-ha /srv/cxop-queue /srv/cxop-data; do
+  findmnt --mountpoint "$path" -o TARGET,SOURCE,UUID
+done
+docker ps --filter label=io.cxop.ha=active
+docker ps --filter label=io.cxop.ha=database
+```
+
+On the owner verify `df -B1 /srv/cxop-data /srv/cxop-queue /srv/cxop-ha`. Query an earlier AP sample through Grafana and confirm new timestamps. Expect one `up{job="storage"}` at the service DNS name and one `target="shared"` write destination per workspace. The gateway readiness check only tests the proxy. Check VictoriaMetrics separately with `docker compose exec -T storage wget -qO- http://127.0.0.1:8428/health`.
+
+Use `pcs resource restart cxop-db` for a database-only restart and `pcs resource restart cxop-service` for a complete group restart. For a planned move use `pcs resource move cxop-service "$OTHER_NODE" --wait=1200`, verify placement and remove any remaining move constraint with `pcs resource clear cxop-service`. Before maintenance let active backups finish. A database stop cancels a running backup. Retry it on the healthy owner. For a full shutdown disable `cxop-service` and verify all mounts and the VIP are released before stopping the cluster. On return verify iSCSI sessions, multipath and fencing before enabling the group. Never force a second mount or manually start a profiled service.
+
+### Queue and database acceptance
+
+| Measurement | Warning | Critical |
+|---|---:|---:|
+| Database filesystem used | 70% | 80% |
+| Queue filesystem used | 60% | 80% |
+| Workspace outbox occupied pages | 60% | 80% |
+| Oldest undelivered sample | 15 minutes | 60 minutes |
+
+The generated Grafana rules use `vm_free_disk_space_bytes`, `vm_total_disk_space_bytes`, `cxop_outbox_free_bytes`, `cxop_outbox_total_bytes`, `cxop_outbox_utilization_ratio` and `cxop_oldest_seconds`. Investigate any increase in `cxop_dropped_samples_total`. Use independent host/SAN monitoring for path loss, unavailable storage and database outages. Grafana cannot evaluate these metrics while its only data source is down.
+
+On an isolated pair, stop only the database with `pcs resource disable cxop-db --wait=300`. Confirm capture continues and the outbox grows. Inspect the collector directly during the outage with `docker compose exec -T collector python -c 'import urllib.request as u; print(u.urlopen("http://127.0.0.1:9108/metrics").read().decode())'`. Repeat for named collectors. Resume with `pcs resource enable cxop-db --wait=1200`. Verify pending samples drain, no drops occur and historical and new samples are queryable. Test a planned move, owner loss, path loss and failed fencing before production.
+
+Multiply each workspace's peak occupied-page growth per second by 172,800 to estimate a 48-hour backlog. Include existing occupied pages, other queues and overhead. Compare against its rendered cap. A 24-hour backlog must drain in four hours while new input continues to meet the recovery target. This requires sustained delivery of at least seven times average ingestion for steady traffic. Validate with representative data before commissioning. Neither duration is guaranteed. Queue exhaustion, collector downtime or loss of the queue SAN can cause data loss.
 | Local emulator | Use the [emulator commands](#local-emulator) with its separate Compose project. |
 
 For initial setup, follow [Deployment](Deploy.md). When diagnosing access or scrape failures, check the relevant source, destination and port against the [firewall matrix](admin-guide/docs/firewall-ports.md).
@@ -143,7 +177,19 @@ The local emulator uses `DEMO_VM_RETENTION_PERIOD=1d` for its two metrics replic
 
 ## Start and verify a database backup
 
-Each production VM runs `cxop-backup.timer` at 02:00 UTC with up to 20 minutes of jitter. The service loads `/opt/cxop/.env`, takes a full local backup, rotates expired local copies, and publishes any configured S3 recovery points. Use the following commands to run or retry it.
+**Single shared database.** Check that `pcs status --full` places `cxop-backups` with `cxop-db` and verify the backup UUID with `findmnt --mountpoint /srv/cxop-backup -o TARGET,SOURCE,UUID`. On the owner run the commands below. A same-day run rechecks the published backup. A broken dependency triggers a new full. A failed attempt retries after 15 minutes, with four starts allowed in two hours. After correcting a persistent failure, use `systemctl reset-failed cxop-backup.service` before starting again. During a controlled move let backups finish first. An interrupted job can be rerun on the new owner.
+
+```bash
+systemctl start --no-block cxop-backup.service
+systemctl show cxop-backup.service -p ActiveState -p Result -p NRestarts
+journalctl -u cxop-backup.service --since=today --no-pager
+stat /srv/cxop-ha/status/backup.success
+python3 -m json.tool /srv/cxop-backup/vmbackup/native/CURRENT
+```
+
+For the default `BACKUP_SHARED_MODE=native-ab`, check `slot`, `base` and `date` against the journal after successful completion. Expect a full in A, daily incremental updates and a verified full in B after 30 UTC days. Confirm the old image retires after publication. Monitor free space, job duration and the age of `date` even when the service is running. [Restore the latest native backup](Backup.md#restore-the-latest-native-backup) to a separate disk. For `BACKUP_SHARED_MODE=chain`, inspect `chains/CURRENT` instead and use [exact-date restore](Backup.md#restore-a-shared-recovery-point). The ZIP procedure below applies to replica installations.
+
+**Two replicas.** Each production VM runs `cxop-backup.timer` at 02:00 UTC with up to 20 minutes of jitter. The service loads `/opt/cxop/.env`, takes a full local backup, rotates expired local copies, and publishes any configured S3 recovery points. Use the following commands to run or retry it.
 
 ```bash
 cd /opt/cxop
@@ -316,3 +362,11 @@ A fresh import of the build 13 OVA starts in System Settings with the first-boot
 ## Offline operator reference
 
 Open `output/pdf/Administrator-Guide.pdf` from the checkout for a searchable snapshot of the installed guide and its runbooks. Check the snapshot date before following a release-specific procedure.
+
+### Verify live workstation AP statistics
+
+Open [Schools](http://127.0.0.1:3300/d/cxop-schools), select the live source workspace and a school, then open [School / AP](http://127.0.0.1:3300/d/cxop-simulator) with that workspace, school and AP selected. CPU utilization and AP memory utilization display streamed device statistics. Other panels depend on their own sources. In Grafana Explore, query `count by (workspace) (cxop_inventory_ap_info)` for discovery and `last_over_time(ap_stream_cpu_utilization_percent{workspace="<workspace-id>"}[5m])` for recent live CPU values.
+
+For the combined workstation deployment, use both Compose files from [installation](Deploy.md#show-a-live-workspace-beside-the-workstation-emulator) when starting or checking services. The live capture profile can set `reconnect.idle_timeout_seconds` (30 to 3600 seconds) to use received messages to detect an idle connection when the endpoint does not respond to client pings. Choose a timeout longer than the expected reporting interval. The default uses WebSocket keepalive.
+
+For the combined workstation stack, verify `cxop_connected{topic="ap-monitoring"}` and `cxop_connected{topic="alert"}` both equal 1 on the live collector's port 9108. In Grafana Explore select **CXOP alerts** and query `{workspace="<workspace-id>",source="cxop_alert"}`. Entries appear when Aruba sends an alert associated with an impacted device serial.

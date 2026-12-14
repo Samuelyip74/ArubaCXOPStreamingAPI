@@ -24,6 +24,7 @@ oldest = Gauge("cxop_oldest_seconds", "Age since oldest pending enqueue", ["targ
 disk = Gauge("cxop_outbox_bytes", "SQLite database and journal bytes")
 utilization = Gauge("cxop_outbox_utilization_ratio", "Occupied pages divided by configured byte limit")
 free = Gauge("cxop_outbox_free_bytes", "Outbox filesystem available bytes")
+total = Gauge("cxop_outbox_total_bytes", "Outbox filesystem total bytes")
 backup = Gauge("cxop_backup_success_timestamp_seconds", "Last successful off-host backup")
 requests = Counter("cxop_write_requests", "Write attempts", ["target"])
 failures = Counter("cxop_write_failures", "Failed write attempts", ["target"])

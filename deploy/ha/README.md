@@ -1,6 +1,8 @@
 ﻿# Automatic two-node failover
 
-Use this procedure to assign Grafana and all workspace collectors to one owner in a two-node Pacemaker cluster. Corosync provides membership, SBD and the watchdog provide fencing, and Pacemaker manages the shared filesystem and floating service address. Verify both fencing paths before registering the application group.
+For a single VictoriaMetrics database on iSCSI use [Shared database installation](../../Deploy.md#shared-database-installation) and [Shared database operations](../../Runtime.md#shared-database-operations). Only the cluster preparation and fencing checks below apply to that mode.
+
+For two replicas, use this procedure to assign Grafana and all workspace collectors to one owner in a two-node Pacemaker cluster. Corosync provides membership, SBD and the watchdog provide fencing, and Pacemaker manages the shared filesystem and floating service address. Verify both fencing paths before registering the application group.
 
 The following table identifies the resources that move after a confirmed owner failure.
 

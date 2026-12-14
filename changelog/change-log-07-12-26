@@ -1,0 +1,4 @@
+
+2026-12-07: Connected a separate workstation live AP statistics collector and inventory scrape to both local metrics replicas. Updated the Grafana AP utilization panels and performance coverage query to include live stream metrics alongside emulator metrics. Added an optional receive-idle timeout for streaming gateways and documented startup and verification.
+
+2026-12-07: Enabled the live v1 Alerts subscription alongside AP device statistics, installed its protobuf decoder and configured TLS delivery to workstation Loki. Verified both subscription connections and the alert sink.

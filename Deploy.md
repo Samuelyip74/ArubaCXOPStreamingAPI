@@ -2,7 +2,7 @@
 
 This procedure applies to [Version 1.0.0 build 10 (unreleased)](release-note/2026-11-29-1.0.0-build-10.md). Before deploying, review **New features** and **Known issues** in the target release note. For the laptop portal, follow the VirtualBox commissioning procedure below.
 
-Install the same approved release on VM1 and VM2. Each node hosts a VictoriaMetrics replica, a gateway and an independent backup timer. Select one application ownership model before starting.
+Install the same approved release on VM1 and VM2. For one database on external iSCSI, follow [Shared database installation](#shared-database-installation). The two existing procedures below retain independent VictoriaMetrics replicas on each node.
 
 | Deployment | Installation sequence | Initial owner |
 |---|---|---|
@@ -16,6 +16,8 @@ For new hosts, complete the [VM and cluster preparation procedure](admin-guide/d
 For a single-host evaluation with simulated devices, use the [local AP emulator procedure](README.md#try-the-local-ap-emulator).
 
 ## 1. Prepare the VMs and gather the inputs
+
+For the single-database variant read [Shared database installation](#shared-database-installation) before preparing any disks. Its volume layout and cluster commands replace the per-node storage instructions.
 
 Use two Ubuntu Server 24.04 LTS VMs with systemd, independent persistent disks, synchronized clocks and DNS names reachable from both hosts **and their containers**. Run the commands in Bash as an administrator (`sudo -i`). Unless a step names a specific VM, run it on **both**. Commands assume rootful Docker, local ext4/XFS storage, and installation under `/opt/cxop`.
 
@@ -367,6 +369,139 @@ Enable Loki ingestion and queries as described in step 3. Add `"syslog_tls_port"
 
 The collector admits a message only if its network source IPv4 address matches exactly one AP in that workspace's latest complete REST inventory. It learns addresses from the REST AP record or a recent APInfo report for a rostered AP. After upgrading, allow the next successful inventory poll or an eligible APInfo report to populate address mappings. Payload hostnames and serial numbers cannot register devices. Accepted messages are buffered in the workspace outbox and sent to Loki. In Grafana, open **Schools → AP name → Logs → AP syslog** to verify a message from a discovered AP. [Runtime checks](Runtime.md#verify-ap-syslog)
 
+## Shared database installation
+
+Use this alternative for two Ubuntu production VMs with one VictoriaMetrics database. Complete the host, DNS, private PKI, credentials and workspace preparation in steps 1–5. Skip local data directory creation, the replica overlay, per-node storage startup and the resource registration in 6A/6B. Use the cluster preparation portion of 6A through the supervised fencing tests. Install the same checkout at `/opt/cxop` on both hosts. The VirtualBox portal and emulator keep their existing layouts.
+
+### Size and identify the volumes
+
+Budget **120 TB usable** after array overhead for 5 TB/month and 365 days with no compression credit. These decimal allocations are planning targets, separate from backups, OS, SBD and external Loki.
+
+| Filesystem | Usable size | Purpose |
+|---|---:|---|
+| `/srv/cxop-data` | 100 TB | One 60 TB history, 5 TB partition overlap, 6 TB indexes, 5 TB temporary activity and 24 TB headroom |
+| `/srv/cxop-queue` | 2 TB | Workspace SQLite outboxes, including inventory and journals |
+| `/srv/cxop-ha` | 1 TB | Grafana and shared backup status |
+| Unallocated | 17 TB | Expansion after the load test |
+
+Present three distinct ext4 filesystems through redundant iSCSI paths to both nodes. Verify 64-bit ext4 support at this size, multipath WWIDs, unique filesystem UUIDs and usable capacity with `multipath -ll`, `lsblk -f` and `df -B1`. Configure persistent sessions before cluster startup. Exclude all three filesystems from boot automount. Use separate SBD devices and tested fencing on both hosts. Never mount the same filesystem on two nodes. If migrating, first follow the cutover instructions below.
+
+On each node create **empty** mount points with `install -d /srv/cxop-data /srv/cxop-queue /srv/cxop-ha`. During commissioning mount the three verified devices exclusively on one isolated node with the group stopped. Check each with `findmnt --mountpoint` before creating subdirectories. Run as root with standard Docker UID mapping.
+
+```bash
+install -d -m 0700 /srv/cxop-data/storage
+install -d -m 0755 /srv/cxop-ha/status
+install -d -m 0700 -o 472 -g 472 /srv/cxop-ha/grafana
+read -rp 'Workspace ID: ' ws
+install -d -m 0700 -o 10001 -g 10001 "/srv/cxop-queue/workspaces/$ws/outbox"
+```
+
+Repeat the last two commands per production workspace. Unmount all three before Pacemaker takes ownership. In the private `.env` on both hosts set the following values, retain both physical host names and leave `COMPOSE_PROFILES` unset. The gateway certificate on each host must cover the floating DNS name. Verify the containers can reach it on 8443.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:.workspace-build/compose.json
+ROLE=standby
+BIND_IP=0.0.0.0
+DATA=/srv/cxop-data
+VM_RETENTION_PERIOD=365d
+BACKUP_DIR=/srv/cxop-backup/vmbackup
+BACKUP_SHARED_MODE=native-ab
+BACKUP_FS_UUID=00000000-0000-4000-8000-000000000004
+BACKUP_S3_URI=
+```
+
+Create identical `site/shared-storage.json` files. Replace the example filesystem UUIDs and workspace IDs. Use positive integer weights proportional to measured peak queued bytes per second. Omit `queue_weights` to split equally. If present it must cover every production workspace exactly once.
+
+```json
+{
+  "volumes": {
+    "database": "00000000-0000-4000-8000-000000000001",
+    "queue": "00000000-0000-4000-8000-000000000002",
+    "state": "00000000-0000-4000-8000-000000000003"
+  },
+  "queue_weights": {"workspace-a": 3, "workspace-b": 1}
+}
+```
+
+The renderer divides 1,000,000,000,000 bytes across collectors, with at least 1 GiB each. This example sets limits of 750 GB and 250 GB. Each collector checks the same 100 GB free-space floor on the queue filesystem. These values override the legacy `OUTBOX_BYTES` and `RESERVE_BYTES` settings. Allow space for inventory, other queued records, SQLite overhead and filesystem reserves. Check existing file sizes before reducing any workspace limit.
+
+### Prepare both nodes
+
+Use this renderer command **every time** a workspace or volume changes. Stop the group before replacing live overlays. The current OCF agent imports `/opt/cxop/deploy/shared.py`. Keep the checkout root-owned. Install the backup unit even when its timer is disabled so the database stop action can cancel an in-flight job.
+
+```bash
+cd /opt/cxop
+.venv/bin/python tools/workspaces.py site/workspaces.json --ha-service-host "${SERVICE_DNS:?}" --shared-storage site/shared-storage.json
+chmod 0644 .workspace-build/{inventory.json,scrape.yml,haproxy.cfg,pipeline.yaml}
+install -D -m 0755 deploy/ha/stack /usr/lib/ocf/resource.d/cxop/stack
+install -m 0644 deploy/cxop-backup.{service,timer} /etc/systemd/system/
+install -m 0644 deploy/ha/cxop-backup-owner.service /etc/systemd/system/
+install -D -m 0644 deploy/ha/backup-retry.conf /etc/systemd/system/cxop-backup.service.d/retry.conf
+systemctl daemon-reload
+systemctl disable --now cxop-backup.timer
+docker compose --profile ha-active config -q
+docker compose --profile ha-active build
+docker compose pull storage gateway grafana
+docker compose up -d admin-guide
+/usr/lib/ocf/resource.d/cxop/stack validate-all
+OCF_RESKEY_component=database /usr/lib/ocf/resource.d/cxop/stack validate-all
+```
+
+### Register the shared group
+
+On one node with tested fencing, use a new cluster configuration with no old CXOP resources. Set `STATE_DEVICE`, `QUEUE_DEVICE` and `DB_DEVICE` to stable multipath block device paths matching the UUIDs. Set `SERVICE_IP` and `CIDR` as in 6A. Review the staged configuration before publishing.
+
+```bash
+cib="$(mktemp -d)/cxop.xml"
+pcs cluster cib "$cib"
+pcs -f "$cib" resource create cxop-fs ocf:heartbeat:Filesystem device="${STATE_DEVICE:?}" directory=/srv/cxop-ha fstype=ext4 op monitor interval=20s
+pcs -f "$cib" resource create cxop-queue-fs ocf:heartbeat:Filesystem device="${QUEUE_DEVICE:?}" directory=/srv/cxop-queue fstype=ext4 op monitor interval=20s
+pcs -f "$cib" resource create cxop-ip ocf:heartbeat:IPaddr2 ip="${SERVICE_IP:?}" cidr_netmask="${CIDR:?}" op monitor interval=10s
+pcs -f "$cib" resource create cxop-app ocf:cxop:stack component=active op start timeout=240s op stop timeout=180s on-fail=fence op monitor interval=15s timeout=30s
+pcs -f "$cib" resource create cxop-db-fs ocf:heartbeat:Filesystem device="${DB_DEVICE:?}" directory=/srv/cxop-data fstype=ext4 op monitor interval=20s
+pcs -f "$cib" resource create cxop-db ocf:cxop:stack component=database op start timeout=900s op stop timeout=240s on-fail=fence op monitor interval=15s timeout=30s
+pcs -f "$cib" resource group add cxop-service cxop-fs cxop-queue-fs cxop-ip cxop-app cxop-db-fs cxop-db
+pcs -f "$cib" resource config
+pcs cluster cib-push "$cib" --config
+pcs status --full
+```
+
+The collector, gateway and Grafana start before the database. The collector can queue while the last group member restarts locally. A group move or fencing can still interrupt capture. Verify [shared database operations](Runtime.md#shared-database-operations) before enabling real traffic. For step 8 rerender with **both** flags above and manage services only through Pacemaker. Replace step 9 with [shared database backups](Backup.md#shared-database-backups).
+
+### Attach one shared backup LUN
+
+Use a protected, separate iSCSI filesystem visible to both hosts. Replace the example `BACKUP_FS_UUID` on both hosts with its lowercase filesystem UUID. Set `BACKUP_DEVICE` to its persistent multipath device path. Keep S3 empty. Exclude this filesystem from automount and create the empty mount point with `install -d /srv/cxop-backup` on each host. The owner creates `vmbackup/` after checking the mount. Never mount ext4 concurrently.
+
+When upgrading, wait for active jobs to finish, install the units above and disable standalone scheduling on both hosts. Preserve older per-host ZIPs independently. The first run creates a fresh full. The shared mode uses a fixed 30-day cycle regardless of `BACKUP_RETENTION_DAYS`. Only install the retry drop-in for this mode.
+
+Set `BACKUP_SHARED_MODE=native-ab` on both nodes and run `docker compose --profile maintenance pull backup` from `/opt/cxop` on each. An unset mode also selects native rotation for shared installations. To keep date-addressable chains set `BACKUP_SHARED_MODE=chain` before upgrading. Native rotation retains only the latest verified point. Budget extra space for existing `chains/` until you have restored and tested the new full and archived older history separately.
+
+Plan for **200 TB usable** on the backup SAN assuming two 75 TB images during rollover, 10 TB working space and 40 TB reserve. Confirm actual sizes including application state, filesystem overhead and growth. Keep both slots on one filesystem supporting hard links. Benchmark full transfer and daily verification on the 10 Gb/s path using the [native rotation procedure](Backup.md#native-ab-rotation).
+
+After the database group is healthy, run once on one node. The backup group follows the database. Its owner unit starts the timer after mount and stops the timer and job before unmount. Keep the owner unit under Pacemaker control.
+
+```bash
+cib="$(mktemp -d)/backup.xml"
+pcs cluster cib "$cib"
+pcs -f "$cib" resource create cxop-backup-fs ocf:heartbeat:Filesystem device="${BACKUP_DEVICE:?}" directory=/srv/cxop-backup fstype=ext4 op monitor interval=20s
+pcs -f "$cib" resource create cxop-backup-owner systemd:cxop-backup-owner op stop timeout=210s on-fail=fence op monitor interval=30s
+pcs -f "$cib" resource group add cxop-backups cxop-backup-fs cxop-backup-owner
+pcs -f "$cib" constraint colocation add cxop-backups with cxop-db INFINITY influence=false
+pcs -f "$cib" constraint order start cxop-db then start cxop-backups
+pcs -f "$cib" resource config
+pcs cluster cib-push "$cib" --config
+pcs status --full
+```
+
+Verify `findmnt --mountpoint /srv/cxop-backup -o TARGET,SOURCE,UUID` and `systemctl is-active cxop-backup.timer` on the owner only. Test a supervised move and confirm the new host sees the same `native/CURRENT` generation. Check the first full and next incremental and perform a [restore drill](Backup.md#restore-the-latest-native-backup).
+
+### Migrate an existing pair
+
+1. Schedule downtime. Preserve verified recovery points, old configuration and the cluster CIB. Quiesce input, wait for both destinations to drain on every workspace and verify which replica has complete history. Resolve divergent histories before proceeding. This procedure does not merge databases.
+2. Stop timers and active backups, disable the old service group and stop the old Compose services on both nodes using the old overlay. Verify no writers remain. Retire the old CXOP resources before registering the new group. Preserve all old volumes for rollback.
+3. Restore the selected consistent database into the new `/srv/cxop-data/storage` on the isolated commissioning host. Preserve Grafana data and ownership. For each stopped outbox, set `OLD_OUTBOX` to the original SQLite file and `ws` to the matching workspace. Run `.venv/bin/python tools/convert_outbox.py "$OLD_OUTBOX" "/srv/cxop-queue/workspaces/$ws/outbox/outbox.sqlite"` then `chown 10001:10001 "/srv/cxop-queue/workspaces/$ws/outbox/outbox.sqlite"`. The tool copies the database, preserves inventory and changes drained delivery cursors to `shared`. It refuses pending telemetry and existing destinations.
+4. Unmount the prepared volumes and follow the shared setup above. For rollback, stop the new group and verify exclusive release. Preserve new telemetry and queues for reconciliation before restoring the old checkout, agent, overlay, volumes and cluster configuration. Never run both deployments against the source at once.
+
 ## 6A. Deploy the automatic two-node cluster
 
 ### Prepare the cluster
@@ -677,3 +812,11 @@ For a fresh build 13 deployment, open `artifacts/virtualbox/1.0.0-build-13/` and
 ## Offline handover documents
 
 The checkout includes an offline administrator manual at `output/pdf/Administrator-Guide.pdf` and a software requirements specification at `Software-Requirements-Specification.md`. Include both when handing over an installation.
+
+### Show a live workspace beside the workstation emulator
+
+Use a separate collector for the live workspace, with its own capture directory, workspace ID and writable outbox. The live and emulator collectors can share the workstation gateway and storage replicas. Configure both replicas to scrape each collector's inventory exporter on port 9108 with its matching workspace label. Keep OAuth files and the workspace-specific decoder in the private site directory. For New Central AP device statistics, match the protobuf Any type advertised by the workspace as well as the event type and API version.
+
+The commissioned workstation stores its additional service and scrape mounts in `site/compose.live.json`. From the repository root, build its collector with `docker build -t cxop-live-local:local .`, then start the combined stack with `docker compose -f compose.emulator.yaml -f site/compose.live.json up -d`. On a fresh outbox volume, first run `docker compose -f compose.emulator.yaml -f site/compose.live.json run --rm --no-deps --user 0 collector-central-a chown 10001:10001 /data`. See [runtime verification](Runtime.md#verify-live-workstation-ap-statistics).
+
+The workstation live profile subscribes to AP device statistics and the v1 alerts endpoint at `/network-notifications/v1/alert-events`. Use the alert event type `com.hpe.greenlake.network-notifications.v1.alerts` with its matching decoder. The private overlay includes `live-alert-sink`, a TLS proxy to local Loki. Its private PEM is under `site/live-alert-sink/`; install its public certificate as `loki-ca.crt` in the workspace capture directory, readable by UID 10001. Renew the certificate and recreate the proxy before expiry.
