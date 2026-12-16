@@ -1,0 +1,16 @@
+
+## Active-first appliance commissioning and planned failover
+
+Added Active and Standby firstboot roles, explicit application startup, Grafana health verification and exclusive disk handoff. Added optional live inventory site selection, portal packaging, regression tests and operator instructions for testing takeover.
+
+## Build 14 appliance candidate
+
+Assigned unreleased version 1.0.0 build 14 to distinguish the planned failover appliance and portal package from build 13. Documented image verification and disk attachment.
+
+## Workspace startup verification
+
+Refresh HAProxy when a new scrape configuration replaces storage, preserve an unchanged gateway bind mount and exclude generated administrator guide files from Docker context. Added a regression assertion for the gateway refresh.
+
+## Build 15 shared iSCSI HA
+
+Added Active-first Pacemaker commissioning, persistent iSCSI login, SBD checks, peer enrollment and controlled failover verification. Added a single-writer OCF agent and owner-only workspace edits with shared state. Updated the portal, VM defaults, packaging, deployment and runtime procedures. Verified the resource ordering and simulated owner loss with Ubuntu Pacemaker tools.

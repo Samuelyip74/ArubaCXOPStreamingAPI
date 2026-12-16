@@ -14,7 +14,7 @@ foreach ($i in $nodes) {
     $name = "$Prefix-VM$i"
     $log = Join-Path $homeDir ("$name-" + [guid]::NewGuid() + '.txt')
     VBox import $Image --vsys 0 --vmname $name
-    $memory = if ($i -eq 2) { 1280 } else { 4096 }
+    $memory = 4096
     VBox modifyvm $name --cpus 1 --memory $memory --ioapic on --apic on --nic1 bridged --bridgeadapter1 $bridge --nictype1 virtio --uart1 0x3F8 4 --uartmode1 file $log
     if (!$Standalone) { VBox modifyvm $name --nic2 intnet --intnet2 "$Prefix-replication" --nictype2 virtio }
     VBox startvm $name --type headless

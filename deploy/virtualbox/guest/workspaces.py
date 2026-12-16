@@ -20,7 +20,7 @@ def validate(sources, template):
         raise ValueError("Supply a list of 1–32 workspaces.")
     ids = set()
     for source in sources:
-        env = workspace_environment(source)
+        env = environment(source)
         scope = env["CXOP_WORKSPACE"]
         if scope in ids:
             raise ValueError("Duplicate workspace ID.")
@@ -59,7 +59,16 @@ def config_dir(state, source, refs):
 
 
 def environment(source):
+    source = source.copy()
+    sites = source.pop("site_ids", [])
+    if (not isinstance(sites, list) or len(sites) > 500
+            or any(not isinstance(site, str) or not site or len(site) > 256 or not site.isprintable()
+                   or site.strip() != site or "," in site or "$" in site for site in sites)
+            or len(sites) != len(set(sites))):
+        raise ValueError("Use up to 500 distinct, nonempty site IDs.")
     env = workspace_environment(source)
+    if sites:
+        env["CXOP_INVENTORY_SITE_IDS"] = ",".join(sites)
     env.update(CXOP_CLIENT_ID_FILE="client-id", CXOP_CLIENT_SECRET_FILE="client-secret")
     return env
 

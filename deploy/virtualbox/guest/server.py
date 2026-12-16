@@ -20,6 +20,8 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 import cluster
+import handoff
+import san
 import backup_settings
 import operations
 import workspaces
@@ -91,6 +93,11 @@ def grafana_port(value):
 def validate_node(cfg):
     cfg = cfg.copy()
     grafana_port(cfg.pop("grafana_port", 3000))
+    if cfg.get("role") == "handoff":
+        handoff.validate(cfg)
+        if type(cfg["days"]) != int or not 1 <= cfg["days"] <= 3650:
+            raise ValueError("Choose a retention period of 1 to 3650 days.")
+        return None, None
     if cfg.get("role") == "standalone":
         if set(cfg) != {"role", "days"} or type(cfg["days"]) is not int or not 1 <= cfg["days"] <= 3650:
             raise ValueError("Standalone requires retention of 1 to 3650 days.")
@@ -106,12 +113,30 @@ def validate_node(cfg):
     return local, peer
 
 
-def configure(cfg, network_settings=True):
-    local, peer = validate_node(cfg)
-    role = cfg["role"]
+def workspace_paths(cfg):
+    if cfg.get("role") == "san":
+        return san.ROOT, san.ROOT / "workspace.json"
+    if cfg.get("role") == "handoff":
+        return handoff.ROOT, handoff.ROOT / "workspace.json"
+    return STATE, MANIFEST
+
+
+def configure(cfg, network_settings=True, pacemaker=False):
+    managed = cfg["role"] == "san"
+    if managed:
+        if not pacemaker or not san.mounted(cfg):
+            raise ValueError("Only Pacemaker can start this appliance.")
+        local, peer = None, None
+    else:
+        local, peer = validate_node(cfg)
+    root, manifest_path = workspace_paths(cfg)
+    planned = cfg["role"] == "handoff"
+    if planned and not handoff.owns(cfg):
+        raise ValueError("Start the application on the current disk owner first.")
+    role = "standalone" if planned or managed else cfg["role"]
     password = (STATE / "grafana-password").read_text()
     save(APP / ".env", f"GRAFANA_ADMIN_PASSWORD={password}\nDEMO_VM_RETENTION_PERIOD={cfg['days']}d\n"
-         f"EMULATOR_WORKSPACES_FILE={MANIFEST}\n")
+         f"EMULATOR_WORKSPACES_FILE={manifest_path if manifest_path.exists() else TEMPLATE}\n")
     if network_settings and peer:
         path = Path("/etc/netplan/92-cxop-peer.yaml")
         save(path, yaml.safe_dump({"network": {"version": 2, "ethernets": {
@@ -138,7 +163,9 @@ def configure(cfg, network_settings=True):
             conf = conf.replace("    use_backend second if { hdr(host) -i vm2:8443 }\n", "")
             gateway["networks"]["default"]["aliases"] = ["vm1"]
             spec["volumes"].pop("replica2")
-        save(APP / "appliance-gateway.cfg", conf)
+        gateway_file = APP / "appliance-gateway.cfg"
+        if not gateway_file.exists() or gateway_file.read_text() != conf:
+            save(gateway_file, conf)
         gateway["volumes"][0] = "./appliance-gateway.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"
         os.chmod(APP / "appliance-gateway.cfg", 0o644)
         grafana = services["grafana"]
@@ -146,8 +173,13 @@ def configure(cfg, network_settings=True):
         grafana["environment"].update(GF_AUTH_ANONYMOUS_ENABLED="false", GF_SERVER_PROTOCOL="https",
                                       GF_SERVER_CERT_FILE="/tls/server.crt", GF_SERVER_CERT_KEY="/tls/server.key")
         grafana["volumes"] += [f"{CERT}:/tls/server.crt:ro", f"{STATE}/grafana.key:/tls/server.key:ro"]
-        if MANIFEST.exists():
-            workspaces.render(spec, APP, STATE, json.loads(MANIFEST.read_text()), json.loads(TEMPLATE.read_text())[0])
+        if planned or managed or manifest_path.exists():
+            sources = json.loads(manifest_path.read_text()) if manifest_path.exists() else []
+            workspaces.render(spec, APP, root, sources, json.loads(TEMPLATE.read_text())[0])
+        # HAProxy resolves storage1 at startup. A new scrape file recreates
+        # storage1 with a potentially different IP, so refresh the gateway too.
+        scrape = services["storage1"]["volumes"][1]
+        gateway["labels"] = {"io.cxop.scrape": hashlib.sha256(scrape.encode()).hexdigest()}
     for name, service in spec["services"].items():
         if role == "standalone" and (name == "collector" or name.startswith("collector-")):
             service["environment"].pop("VM2_HOST", None)
@@ -155,9 +187,22 @@ def configure(cfg, network_settings=True):
             service["volumes"].append(f"{APP}/portal/production/cxop:/app/cxop:ro")
         if name != "init":
             service["restart"] = "unless-stopped"
+    if managed:
+        handoff.bind_volumes(spec, root)
+        vip = str(ipaddress.IPv4Interface(cfg["cluster"]["vip"]).ip)
+        grafana["ports"] = [f"{vip}:{cfg['grafana_port']}:3000"]
+    elif planned:
+        handoff.bind_volumes(spec)
     save(STACK, yaml.safe_dump(spec))
     compose("config", "-q")
-    if role == "vm2" or MANIFEST.exists():
+    if planned or managed:
+        compose("up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", "150")
+        if managed:
+            handoff.wait_for_grafana(cfg["grafana_port"], CERT, timeout=140, host=vip)
+            return
+        handoff.wait_for_grafana(cfg["grafana_port"], CERT)
+        cfg["phase"] = "running"
+    elif role == "vm2" or MANIFEST.exists():
         compose("up", "-d", "--no-build", "--remove-orphans")
     save(SETTINGS, json.dumps(cfg))
 
@@ -206,26 +251,29 @@ def validate_manifest(manifest):
 
 
 def recover_workspace():
-    pending = STATE / "workspace-pending.json"
+    root, manifest_path = workspace_paths(state())
+    pending = root / "workspace-pending.json"
     if pending.exists():
         previous = json.loads(pending.read_text())
-        save(STATE / "workspace-bindings.json", json.dumps(previous["bindings"]))
+        save(root / "workspace-bindings.json", json.dumps(previous["bindings"]))
         if previous["manifest"] is None:
-            if STACK.exists():
+            if state().get("role") != "san" and STACK.exists():
                 compose("down")
-            MANIFEST.unlink(missing_ok=True)
+            manifest_path.unlink(missing_ok=True)
         else:
-            save(MANIFEST, json.dumps(previous["manifest"]))
-        configure(state(), network_settings=False)
+            save(manifest_path, json.dumps(previous["manifest"]))
+        if state().get("role") != "san":
+            configure(state(), network_settings=False)
         pending.unlink()
 
 
 def manage_workspace(data, test):
+    root, manifest_path = workspace_paths(state())
     incoming = data.get("manifest", json.loads(TEMPLATE.read_text()))
     if isinstance(incoming, dict):
         incoming = [incoming]
     validate_manifest(incoming)
-    previous = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else None
+    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
     merged = {s["id"]: s for s in previous or []}
     merged.update({s["id"]: s for s in incoming})
     manifest = list(merged.values())
@@ -233,38 +281,41 @@ def manage_workspace(data, test):
     creds = data.get("credentials", {})
     if not isinstance(creds, dict) or set(creds) - {s["id"] for s in incoming if "simulation" not in s}:
         raise ValueError("Choose credentials matching a live workspace.")
-    refs = workspaces.bindings(STATE)
-    pending = STATE / "workspace-pending.json"
+    refs = workspaces.bindings(root)
+    pending = root / "workspace-pending.json"
     if pending.exists():
         raise ValueError("Restart the portal to recover the previous workspace configuration.")
     try:
         for source in incoming:
             if "simulation" not in source:
-                workspaces.prepare(STATE, source, creds.get(source["id"], {}), refs)
+                workspaces.prepare(root, source, creds.get(source["id"], {}), refs)
                 if test or source.get("stream_enabled"):
-                    workspaces.probe(STATE, source, refs, test)
+                    workspaces.probe(root, source, refs, test)
         if test:
             return
-        save(pending, json.dumps({"manifest": previous, "bindings": workspaces.bindings(STATE)}))
+        save(pending, json.dumps({"manifest": previous, "bindings": workspaces.bindings(root)}))
         try:
-            save(STATE / "workspace-bindings.json", json.dumps(refs))
-            save(MANIFEST, json.dumps(manifest))
-            os.chmod(MANIFEST, 0o644)
-            configure(state(), network_settings=False)
+            save(root / "workspace-bindings.json", json.dumps(refs))
+            save(manifest_path, json.dumps(manifest))
+            os.chmod(manifest_path, 0o644)
+            if state().get("role") != "san":
+                configure(state(), network_settings=False)
         except Exception:
             recover_workspace()
             raise
         pending.unlink()
     finally:
         if not pending.exists():
-            workspaces.collect_unused(STATE, workspaces.bindings(STATE))
+            workspaces.collect_unused(root, workspaces.bindings(root))
 
 
 def backup():
     cfg = state()
     if not cfg:
         raise ValueError("Commission this node before creating a backup.")
-    if cfg["role"] == "cluster":
+    if cfg["role"] == "handoff":
+        raise ValueError("Back up the released application disk while offline.")
+    if cfg["role"] in ("cluster", "san"):
         raise ValueError("Use the cluster backup procedure in the Administrator Guide.")
     return {"format": "cxop-settings-v1", "node": cfg,
             "workspace": json.loads(MANIFEST.read_text()) if MANIFEST.exists() else None}
@@ -327,6 +378,44 @@ def action(path, data):
         network_settings(management)
         if PENDING.exists():
             raise ValueError("Confirm the pending address change before commissioning.")
+    if cfg.get("role") == "san":
+        if path == "/api/san":
+            if PENDING.exists():
+                raise ValueError("Confirm management networking first.")
+            return san.operate(cfg, data, SETTINGS, save)
+        if path in ("/api/import", "/api/test-workspace"):
+            test = path == "/api/test-workspace"
+            with san.exclusive(STATE):
+                if not san.status(cfg)["local_owner"]:
+                    raise ValueError("Only the current Pacemaker owner can manage workspaces.")
+                manage_workspace(data, test)
+            if not test:
+                san.command("pcs", "resource", "restart", "cxop-app", "--wait=720")
+            return
+        if path not in ("/api/password", "/api/confirm"):
+            raise ValueError("Pacemaker controls this appliance. Use the cluster workflow.")
+    if cfg.get("role") == "handoff":
+        if path == "/api/handoff":
+            if PENDING.exists() or data.get("confirmed") is not True:
+                raise ValueError("Confirm network settings and the disk handoff prerequisites.")
+            if data.get("operation") == "release":
+                handoff.release(cfg, compose if STACK.exists() else None, run, save)
+                cfg["phase"] = "released"
+                save(SETTINGS, json.dumps(cfg))
+                STACK.unlink(missing_ok=True)
+            elif data.get("operation") == "start":
+                handoff.claim(cfg, run, save)
+                recover_workspace()
+                configure(cfg)
+            else:
+                raise ValueError("Choose start or release.")
+            return
+        if path in ("/api/import", "/api/test-workspace"):
+            if cfg["phase"] != "running" or not handoff.owns(cfg):
+                raise ValueError("Manage workspaces on the running owner.")
+            return manage_workspace(data, path == "/api/test-workspace")
+        if path in ("/api/setup", "/api/service-action", "/api/backup-settings", "/api/restore"):
+            raise ValueError("Use System Settings for planned HA operations.")
     if path == "/api/backup-settings":
         if not cfg:
             raise ValueError("Commission this node before scheduling backups.")
@@ -357,15 +446,32 @@ def action(path, data):
             raise ValueError("Node identity is fixed after commissioning.")
         if not cfg:
             validate_password(data["grafana"])
+        if data["role"] == "san":
+            grafana_port(data["grafana_port"])
+            new = san.settings(data)
+            save(STATE / "grafana-password", data["grafana"])
+            password_file(data["portal_password"])
+            save(SETTINGS, json.dumps(new))
+            if management is not None and (management.get("address") or NET.exists()):
+                network(management)
+            return
         fields = ("role", "days") if data["role"] == "standalone" else ("role", "address", "peer", "days")
+        if data["role"] == "handoff":
+            fields = ("role", "days", "initial", "uuid")
         new = {k: data[k] for k in fields}
+        if new["role"] == "handoff":
+            new["node_id"] = secrets.token_hex(16)
         if type(new["days"]) != int:
             raise ValueError("Retention must be a whole number of days.")
         new["grafana_port"] = grafana_port(data.get("grafana_port", cfg.get("grafana_port", 3000)))
         validate_node(new)
         if not cfg:
             save(STATE / "grafana-password", data["grafana"])
-        configure(new)
+        if new["role"] == "handoff":
+            new["phase"] = "ready"
+            save(SETTINGS, json.dumps(new))
+        else:
+            configure(new)
         if first_setup:
             password_file(data["portal_password"])
         if management is not None and (management.get("address") or NET.exists()):
@@ -428,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
     def read_page(self):
         route = urlsplit(self.path)
         query = parse_qs(route.query)
-        if route.path == "/api/cluster-status" and state().get("role") == "cluster":
+        if route.path == "/api/cluster-status" and state().get("role") in ("cluster", "san"):
             if not cluster.shutil.which("pcs"):
                 return self.reply({"text": "Cluster tools are pending installation."})
             status = subprocess.run(["pcs", "status", "--full"], capture_output=True, text=True, timeout=20)
@@ -436,7 +542,12 @@ class Handler(BaseHTTPRequestHandler):
         if route.path == "/api/backup-settings":
             return self.reply(backup_settings.public(backup_settings.read(STATE)))
         if route.path == "/api/services":
-            return self.reply(operations.services(STACK, state().get("role") == "cluster"))
+            role = state().get("role")
+            rows = operations.services(STACK, role == "cluster")
+            if role in ("handoff", "san"):
+                for row in rows:
+                    row["actions"] = []
+            return self.reply(rows)
         if route.path == "/api/logs":
             return self.reply({"text": operations.logs(STACK, query.get("source", ["portal"])[0], state().get("role") == "cluster")})
         if route.path == "/api/backup":
@@ -454,8 +565,24 @@ class Handler(BaseHTTPRequestHandler):
             filename = operations.DOCS[route.path.removeprefix("/guide/")]
             return self.reply((APP / "portal/docs" / filename).read_bytes(), mime="text/plain; charset=utf-8")
         if self.path == "/api/state":
-            return self.reply(dict(settings=state(), imported=MANIFEST.exists(), pending=PENDING.exists(),
-                                   workspaces=json.loads(MANIFEST.read_text()) if MANIFEST.exists() else [],
+            cfg = state()
+            _, manifest = workspace_paths(cfg)
+            if cfg.get("role") == "san":
+                try:
+                    cfg["status"] = san.status(cfg)
+                except (OSError, ValueError, subprocess.SubprocessError, cluster.ElementTree.ParseError):
+                    cfg["status"] = {"unavailable": True}
+                if "uuid" in cfg:
+                    cfg["signature"] = san.signature(cfg)
+                if not cfg["status"].get("local_owner"):
+                    return self.reply(dict(settings=cfg, imported=False, pending=PENDING.exists(),
+                                           workspaces=[], release=operations.RELEASE, services=[]))
+            if cfg.get("role") == "handoff":
+                cfg["attached"] = handoff.mounted(cfg)
+                if cfg["phase"] == "running" and not handoff.owns(cfg):
+                    cfg["phase"] = "offline"
+            return self.reply(dict(settings=cfg, imported=manifest.exists(), pending=PENDING.exists(),
+                                   workspaces=json.loads(manifest.read_text()) if manifest.exists() else [],
                                    template=json.loads(TEMPLATE.read_text())[0], release=operations.RELEASE, services=operations.service_names(STACK, state().get("role") == "cluster")))
         pages = {"/": ("index.html", "text/html"), "/portal.js": ("portal.js", "application/javascript"),
                  "/theme.css": ("theme.css", "text/css")}
@@ -507,7 +634,8 @@ if __name__ == "__main__":
     os.chown(STATE / "grafana.key", 472, 472)
     os.chmod(CERT, 0o644)
     restore_network()
-    recover_workspace()
+    if state().get("role") not in ("handoff", "san"):
+        recover_workspace()
     recover_restore()
     threading.Thread(target=announce, daemon=True).start()
     server = ThreadingHTTPServer(("", 9443), Handler)

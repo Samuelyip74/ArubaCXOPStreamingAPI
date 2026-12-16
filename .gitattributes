@@ -1,3 +1,4 @@
 emulator/init.sh text eol=lf
 deploy/ha/stack text eol=lf
 deploy/virtualbox/*.sh text eol=lf
+deploy/virtualbox/guest/appliance_agent.py text eol=lf

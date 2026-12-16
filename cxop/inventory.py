@@ -31,16 +31,24 @@ def label(value: str | None, fallback: str) -> str:
     return value
 
 
+def selected_sites() -> set[str]:
+    return set(filter(None, os.getenv("CXOP_INVENTORY_SITE_IDS", "").split(",")))
+
+
 async def snapshot(fetch: Callable[[str], Awaitable[dict]], aliases: dict[str, str] | None,
                    addresses: set[tuple[str, str]] | None = None) -> dict:
     devices = {}
     serials = set()
+    sites = selected_sites()
     async for item in cursor_items(fetch, max_items=30000):
         serial = item["serialNumber"]
         hashed = serial_alias(serial)
         if serial in serials:
             raise ValueError("duplicate inventory serial")
         serials.add(serial)
+        site_id = label(item["siteId"], "unassigned")
+        if sites and site_id not in sites:
+            continue
         ap = hashed if aliases is None else aliases.get(serial, hashed)
         if addresses is not None:
             for key in ("ipv4", "ipv4Address", "ipAddress"):
@@ -53,7 +61,6 @@ async def snapshot(fetch: Callable[[str], Awaitable[dict]], aliases: dict[str, s
                     if not address.is_unspecified and not address.is_multicast:
                         addresses.add((str(address), ap))
                         break
-        site_id = label(item["siteId"], "unassigned")
         devices[ap] = (site_id, label(item["siteName"], site_id), label(item["deviceName"], ap))
     return devices
 
@@ -67,24 +74,35 @@ class Export:
     radios: list[tuple] = []
 
     def collect(self):
+        # Reconciliation retains missing APs during the grace period, even after a scope change.
+        sites = selected_sites()
+        visible = {row[0] for row in self.rows if row[1] in sites} if sites else None
         metric = GaugeMetricFamily("cxop_inventory_ap_info", "Managed AP from daily REST inventory",
                                    labels=["ap", "site_id", "site", "ap_name"])
         for row in self.rows:
+            if visible is not None and row[0] not in visible:
+                continue
             metric.add_metric(row, 1)
         yield metric
         status = GaugeMetricFamily("cxop_inventory_ap_last_report_seconds", "Last REST AP status observation",
                                    labels=["ap", "site_id", "last_status"])
         for ap, site, online, stamp in self.status_rows:
+            if visible is not None and ap not in visible:
+                continue
             status.add_metric([ap, site, "Up" if online else "Down"], stamp / 1000)
         yield status
         data = GaugeMetricFamily("cxop_inventory_ap_data_seconds", "Latest accepted AP telemetry observation",
                                  labels=["ap", "site_id", "source"])
         for ap, site, source, stamp in self.freshness:
+            if visible is not None and ap not in visible:
+                continue
             data.add_metric([ap, site, source], stamp / 1000)
         yield data
         radios = GaugeMetricFamily("cxop_inventory_radio_info", "Latest reported radio configuration",
                                    labels=["ap","radio","band",*DETAILS])
         for ap,slot,band,fields,stamp in self.radios:
+            if visible is not None and ap not in visible:
+                continue
             details = json.loads(fields)
             radios.add_metric([ap,str(slot),band,*[details.get(key,"Unknown") for key in DETAILS]],stamp/1000)
         yield radios

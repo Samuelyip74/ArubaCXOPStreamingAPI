@@ -370,3 +370,37 @@ Open [Schools](http://127.0.0.1:3300/d/cxop-schools), select the live source wor
 For the combined workstation deployment, use both Compose files from [installation](Deploy.md#show-a-live-workspace-beside-the-workstation-emulator) when starting or checking services. The live capture profile can set `reconnect.idle_timeout_seconds` (30 to 3600 seconds) to use received messages to detect an idle connection when the endpoint does not respond to client pings. Choose a timeout longer than the expected reporting interval. The default uses WebSocket keepalive.
 
 For the combined workstation stack, verify `cxop_connected{topic="ap-monitoring"}` and `cxop_connected{topic="alert"}` both equal 1 on the live collector's port 9108. In Grafana Explore select **CXOP alerts** and query `{workspace="<workspace-id>",source="cxop_alert"}`. Entries appear when Aruba sends an alert associated with an impacted device serial.
+
+### Test planned appliance failover
+
+For Build 14 only, use the [legacy installation](Deploy.md#build-14-legacy-planned-failover) on fresh appliances. Schedule a collection outage. Only the disk owner can manage workspaces. This profile has one data copy, node-specific HTTPS addresses and no floating IP.
+
+1. Record the current Schools dashboard time range, workspace, site and latest sample. On Active open **System Settings**, confirm the outage and select **Stop application and release disk**. Wait for **Disk released**. If stop or unmount fails, keep the disk attached and resolve the error on this VM before retrying.
+2. Detach the released disk in VirtualBox and attach that same disk exclusively to Standby. Power down guests before changing storage if required. Never attach it to both VMs. The disk carries credentials, outboxes, metrics, logs and Grafana data. Protect it and take offline backups while released. Portal backup scheduling is unavailable in this mode.
+3. Open the Standby portal, confirm exclusive attachment and select **Test failover / Start application**. Check **Service Monitoring** for Grafana, storage1, gateway and the configured collectors. In **Workspace Configuration** open Schools on this VM with the existing Grafana account. Verify earlier history and a new sample after takeover. In Explore check `count by (workspace, site_id) (cxop_inventory_ap_info)`. Site IDs limit inventory results. Access permissions and historical samples remain unchanged. New sites can take until the next daily inventory refresh to appear.
+4. Reverse the release and transfer to return to the original VM. After an ordinary owner reboot, start the application again on that same VM. If the owner failed before releasing, recover that VM first. Never override the ownership marker. Use the Pacemaker procedure for automatic failover installations.
+
+For the build 14 candidate, confirm version 1.0.0 build 14 in **Software Update** on the running owner. Check the disk UUID in System Settings on both nodes before releasing.
+
+After adding the first emulator workspace, allow two scrape intervals and check both AP inventory and streamed CPU data. Check gateway and collector logs if writes continue retrying.
+
+### Verify Build 15 iSCSI takeover
+
+Follow [shared iSCSI commissioning](Deploy.md#build-15-pacemaker-ha-with-shared-iscsi). Refresh System Settings on both management addresses. Check the same owner and both eligible nodes. The initial roles do not pin the active workload. Pacemaker manages cxop-service in order, starting cxop-fs, cxop-ip and cxop-app. The application includes VictoriaMetrics, Grafana, Loki, gateway and collectors. Both node portals remain available independently.
+
+On each node check the following as root where console access is available.
+
+~~~bash
+iscsiadm -m session
+systemctl is-active sbd corosync pacemaker
+pcs status --full
+pcs quorum status
+findmnt --mountpoint /srv/cxop-ha
+docker ps --filter label=com.docker.compose.project=cxop-laptop
+~~~
+
+Both nodes must see the target. Only the owner should show the data mount, floating IP and running application containers. Never run Compose manually. Use Workspace Configuration on the owner only. Saving a workspace restarts cxop-app through Pacemaker, briefly interrupting collection. Shared data, outboxes, credentials, profiles and manifests reside in /srv/cxop-ha/appliance. Use a cluster-aware backup process. The laptop backup and manual service actions are unavailable.
+
+1. Record the latest Schools samples at the floating DNS address. Choose **Test failover** on the owner. This is a controlled node standby and return to eligibility. Verify the peer owns all three resources, historical data is present and new samples arrive. Check the old owner is eligible again. If interrupted, review pcs status and any remaining standby flag before restoring eligibility.
+2. Separately verify actual failure handling in an approved isolated test environment. Complete fencing checks in both directions, simulate an unclean loss of the owner and verify successful fencing in the cluster history before takeover. Verify one writer, VIP continuity and resumed telemetry. Restore the failed member and confirm it remains passive. A controlled move alone does not prove fencing.
+3. If the target, quorum or fencing is unavailable, leave resources stopped until the failure is resolved. Never force a second mount. Inspect node logs and pcs status before retrying a partially completed bootstrap or join. Do not recreate the cluster.

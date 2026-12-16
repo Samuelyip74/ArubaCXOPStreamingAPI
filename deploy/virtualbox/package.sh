@@ -9,7 +9,7 @@ media=$(mktemp -d)
 trap 'rm -rf -- "$pkg" "$media"' EXIT
 app="$pkg/opt/cxop/portal"
 mkdir -p "$app/docs" "$pkg/DEBIAN"
-install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,cluster.py,operations.py,backup_settings.py,workspaces.py,probe.py,index.html,theme.css,release.json} portal.js "$app/"
+install -m 644 "$repo"/deploy/virtualbox/guest/{server.py,handoff.py,san.py,appliance_agent.py,cluster.py,operations.py,backup_settings.py,workspaces.py,probe.py,index.html,theme.css,release.json} portal.js "$app/"
 install -m 644 "$repo"/deploy/{backup,chains,rotation,shared}.py "$app/"
 units="$pkg/usr/lib/systemd/system"
 mkdir -p "$units" "$pkg/etc/systemd/system/cxop-backup.service.d"

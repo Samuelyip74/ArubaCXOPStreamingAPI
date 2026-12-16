@@ -18,11 +18,231 @@ except ModuleNotFoundError:
 sys.path[:0] = [str(ROOT / "deploy/virtualbox/guest"), str(ROOT / "deploy")]
 try:
     import server as portal
+    import appliance_agent as agent
+    import san
 finally:
     del sys.path[:2]
 
 
 original_configure = portal.configure
+
+
+class HandoffTests(unittest.TestCase):
+    def setUp(self):
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        root = Path(patches.enter_context(tempfile.TemporaryDirectory()))
+        self.disk = root / "disk"
+        patches.enter_context(patch.object(portal.handoff, "ROOT", self.disk))
+        self.health = patches.enter_context(patch.object(portal.handoff, "wait_for_grafana"))
+        self.mounted = False
+        patches.enter_context(patch.object(portal.handoff, "mounted", lambda cfg: self.mounted))
+
+        def mount(operation, *args):
+            self.assertIn(operation, ("mount", "umount"))
+            self.mounted = operation == "mount"
+
+        patches.enter_context(patch.object(portal, "run", mount))
+        patches.enter_context(patch.object(portal.os, "chown", create=True))
+        self.compose = patches.enter_context(patch.object(portal, "compose"))
+        for key, path in {"APP": root, "STATE": root, "SETTINGS": root/"settings.json",
+                          "STACK": root/"stack.yml", "PENDING": root/"pending",
+                          "TEMPLATE": ROOT/"config/emulator/workspaces.json"}.items():
+            patches.enter_context(patch.object(portal, key, path))
+        for name in ("compose.emulator.yaml", "config/emulator/gateway/haproxy.cfg",
+                     "config/emulator/storage/scrape.yml"):
+            (root/name).parent.mkdir(exist_ok=True, parents=True)
+            (root/name).write_bytes((ROOT/name).read_bytes())
+        self.data = dict(role="handoff", initial="active", uuid="01234567-abcd-1234-abcd-0123456789ab",
+                         portal_password="PortalExample", grafana="GrafanaExample", days=7, grafana_port=3456)
+        self.start = dict(operation="start", confirmed=True)
+        self.release = dict(operation="release", confirmed=True)
+
+    def test_active_first_and_standby_takeover(self):
+        portal.action("/api/setup", self.data)
+        self.compose.assert_not_called()
+        with self.assertRaises(ValueError):
+            portal.action("/api/import", {})
+        with self.assertRaises(ValueError):
+            portal.action("/api/handoff", {"operation": "start"})
+        portal.action("/api/handoff", self.start)
+        services = yaml.safe_load(portal.STACK.read_text())["services"]
+        initial_gateway = services["gateway"]["labels"]
+        self.health.assert_called_once_with(3456, portal.CERT)
+        self.assertNotIn("collector", services)
+        self.assertEqual(services["grafana"]["ports"], ["3456:3000"])
+        self.assertIn(f"{self.disk}/grafana_data:/var/lib/grafana", services["grafana"]["volumes"])
+        self.assertIn(f"{self.disk}/replica1:/storage", services["storage1"]["volumes"])
+        portal.action("/api/import", {})
+        self.assertTrue((self.disk/"workspace.json").exists())
+        after = yaml.safe_load(portal.STACK.read_text())["services"]
+        self.assertNotEqual(initial_gateway, after["gateway"]["labels"])
+        owner = portal.state()
+        self.compose.side_effect = RuntimeError("stop failed")
+        with self.assertRaises(RuntimeError):
+            portal.action("/api/handoff", self.release)
+        self.assertTrue(portal.handoff.owns(owner))
+        self.compose.side_effect = None
+        portal.action("/api/handoff", self.release)
+        self.assertFalse(self.mounted)
+        self.assertFalse(portal.STACK.exists())
+        portal.SETTINGS.unlink()
+        portal.action("/api/setup", self.data | {"initial": "standby"})
+        portal.action("/api/handoff", self.start)
+        self.assertTrue(portal.handoff.owns(portal.state()))
+        self.assertFalse(portal.handoff.owns(owner))
+        services = yaml.safe_load(portal.STACK.read_text())["services"]
+        self.assertEqual(services["collector"]["environment"]["CXOP_STANDALONE"], "true")
+        self.assertTrue(all(s["restart"] == "no" for s in services.values()))
+        self.assertNotIn("storage2", services)
+
+    def test_reject_empty_standby_wrong_profile_and_unreleased_disk(self):
+        with self.assertRaises(ValueError):
+            portal.action("/api/setup", self.data | {"uuid": "../disk"})
+        portal.action("/api/setup", self.data | {"initial": "standby"})
+        with self.assertRaisesRegex(ValueError, "Only Active"):
+            portal.action("/api/handoff", self.start)
+        standby = portal.state()
+        active = standby | {"node_id": "different", "initial": "active"}
+        portal.handoff.claim(active, portal.run, portal.save)
+        for cfg in (standby, standby | {"days": 30}):
+            with self.assertRaises(ValueError):
+                portal.handoff.claim(cfg, portal.run, portal.save)
+        self.assertTrue(portal.handoff.owns(active))
+        self.compose.assert_not_called()
+
+    def test_unhealthy_grafana_allows_release_but_blocks_workspace(self):
+        portal.action("/api/setup", self.data)
+        self.health.side_effect = ValueError("Grafana unavailable")
+        with self.assertRaisesRegex(ValueError, "Grafana unavailable"):
+            portal.action("/api/handoff", self.start)
+        self.assertEqual(portal.state()["phase"], "ready")
+        self.assertTrue(portal.handoff.owns(portal.state()))
+        with self.assertRaisesRegex(ValueError, "running owner"):
+            portal.action("/api/import", {})
+        portal.action("/api/handoff", self.release)
+        self.assertFalse(self.mounted)
+
+    def test_live_sites(self):
+        source = {"id": "campus", "inventory_url": "https://example.org/aps"}
+        env = portal.workspaces.environment(source | {"site_ids": ["1", "2"]})
+        self.assertEqual(env["CXOP_INVENTORY_SITE_IDS"], "1,2")
+        for invalid in ("1", ["a", "a"], [""], ["$PORT"]):
+            with self.assertRaises(ValueError):
+                portal.workspaces.environment(source | {"site_ids": invalid})
+
+
+class PacemakerApplianceTests(unittest.TestCase):
+    def setUp(self):
+        self.data = dict(role="san", initial="active", node1="alpha", node2="beta",
+                         ip1="192.0.2.1", ip2="192.0.2.2", vip="192.0.2.3/24", dns="service.example.org",
+                         portal="192.0.2.4", target="iqn.2026-01.org.example:ha",
+                         data_device="/dev/disk/by-id/scsi-data", sbd_device="/dev/disk/by-id/scsi-sbd",
+                         days=14, grafana_port=3000, watchdog="/dev/watchdog", timeout="120s")
+        self.active = san.settings(self.data) | dict(uuid="shared", phase="registered")
+        self.standby = san.settings(self.data | dict(initial="standby")) | dict(uuid="shared", phase="prepared")
+        self.join = dict(step="join", confirmed=True, password="example-password",
+                         watchdog="/dev/watchdog", signature=san.signature(self.standby))
+
+    def test_matching_profiles_and_invalid_inputs(self):
+        self.assertEqual(san.signature(self.active), san.signature(self.standby))
+        self.assertNotEqual(san.signature(self.active), san.signature(self.standby | dict(uuid="wrong")))
+        for bad in [dict(initial="other"), dict(ip2="192.0.2.1"), dict(portal="192.0.2.3"),
+                    dict(target="bad"), dict(watchdog="/tmp/foo"), dict(data_device="/dev/sda"),
+                    dict(sbd_device=self.data["data_device"]), dict(grafana_port=2224)]:
+            with self.assertRaises(ValueError):
+                san.settings(self.data | bad)
+
+    def test_initial_active_only_and_fence_before_registration(self):
+        with patch.object(san, "COROSYNC") as conf, patch.object(san, "command") as run, \
+             patch.object(san, "online", return_value=False), patch.object(san.cluster, "prepare_sbd"), \
+             patch.object(san.cluster, "stage") as stage:
+            conf.exists.return_value = False
+            run.return_value = "/2/040755/0/0/.//\n/2/040755/0/0/..//"
+            with self.assertRaises(ValueError):
+                san.bootstrap(self.standby, self.join, lambda: None, portal.save)
+            run.assert_not_called()
+            cfg = self.active | dict(phase="prepared")
+            san.bootstrap(cfg, self.join, lambda: None, portal.save)
+            self.assertEqual(cfg["phase"], "registered")
+            self.assertEqual([c.args[1] for c in stage.call_args_list], [False, True])
+            self.assertTrue(all(c.kwargs["appliance"] == san.signature(cfg) for c in stage.call_args_list))
+            self.assertNotIn("beta", str(run.call_args_list))
+            self.assertNotIn(self.join["password"], str([c.args for c in run.call_args_list]))
+
+    def test_join_from_active_and_drill_recovery(self):
+        ready = dict(local_owner=True, members=["alpha"], paired=False)
+        with patch.object(san, "status", return_value=ready) as status, patch.object(san, "command") as run, \
+             patch.object(san.cluster, "cluster_config"):
+            with self.assertRaises(ValueError):
+                san.operate(self.active, self.join | dict(signature="wrong"), None, lambda *_: None)
+            run.assert_not_called()
+            san.operate(self.active, self.join, None, lambda *_: None)
+            self.assertEqual(run.call_args.args[:5], ("pcs", "cluster", "node", "add", "beta"))
+            ready.update(paired=True)
+            status.side_effect = [ready, dict(owner="")]
+            with self.assertRaises(ValueError):
+                san.operate(self.active, dict(step="test", confirmed=True), None, lambda *_: None)
+            self.assertEqual(run.call_args.args[:4], ("pcs", "node", "unstandby", "alpha"))
+
+    def test_cluster_ownership_requires_complete_managed_group_and_mount(self):
+        xml = ('<crm_mon><summary><cluster_options stonith-enabled="true"/></summary>'
+               '<nodes><node name="alpha" online="true"/><node name="beta" online="true"/></nodes>'
+               '<resources><resource id="cxop-fence" role="Started"/><group>' +
+               ''.join(f'<resource id="cxop-{name}" role="Started" managed="true"><node name="alpha"/></resource>'
+                       for name in ("fs", "ip", "app")) + '</group></resources></crm_mon>')
+        with patch.object(san, "online", return_value=True), patch.object(san, "command", return_value=xml) as cmd, \
+             patch.object(san, "mounted", return_value=True) as mounted:
+            self.assertTrue(san.status(self.active)["local_owner"])
+            self.assertFalse(san.status(self.standby)["local_owner"])
+            mounted.return_value = False
+            self.assertFalse(san.status(self.active)["local_owner"])
+            mounted.return_value = True
+            for invalid in [xml.replace('managed="true"', 'managed="false"', 1),
+                            xml.replace('stonith-enabled="true"', 'stonith-enabled="false"'),
+                            xml.replace('name="alpha"/>', 'name="beta"/>', 1)]:
+                cmd.return_value = invalid
+                self.assertFalse(san.status(self.active)["local_owner"])
+
+    def test_standby_cannot_write_or_start_outside_pacemaker(self):
+        with patch.object(portal, "state", return_value=self.standby), \
+             patch.object(san, "exclusive", return_value=ExitStack()), \
+             patch.object(san, "status", return_value=dict(local_owner=False)), \
+             patch.object(portal, "manage_workspace") as manage, patch.object(portal, "compose") as compose:
+            for route in ("import", "test-workspace", "setup", "service-action", "restore", "handoff"):
+                with self.assertRaises(ValueError):
+                    portal.action("/api/"+route, {})
+            with self.assertRaises(ValueError):
+                portal.configure(self.standby)
+            manage.assert_not_called()
+            compose.assert_not_called()
+
+    def test_agent_reuses_shared_state_and_rejects_wrong_filesystem(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(san, "MOUNT", Path(tmp)), \
+             patch.object(san, "ROOT", Path(tmp)/"appliance"), patch.object(san, "mounted", return_value=True), \
+             patch.object(san, "command", return_value="shared"):
+            with self.assertRaises(ValueError):
+                agent.initialize(self.standby)
+            agent.initialize(self.active)
+            manifest = san.ROOT/"workspace.json"
+            manifest.write_text("[]")
+            agent.initialize(self.standby)
+            self.assertEqual(manifest.read_text(), "[]")
+            with self.assertRaises(ValueError):
+                agent.initialize(self.standby | dict(days=30))
+
+    def test_monitor_requires_database_and_complete_stack(self):
+        names = ["grafana", "storage1", "gateway", "loki", "collector"]
+        with patch.dict(portal.os.environ, OCF_RESKEY_profile=san.signature(self.active)), \
+             patch.object(san, "mounted", return_value=True), patch.object(portal, "STACK"), \
+             patch.object(portal.operations, "service_names", return_value=names+["init"]), \
+             patch.object(agent, "containers") as rows:
+            rows.return_value = []
+            self.assertEqual(agent.monitor(self.active), 7)
+            rows.return_value = [(name, "Up 3 minutes") for name in names]
+            self.assertEqual(agent.monitor(self.active), 0)
+            rows.return_value.pop(1)
+            self.assertEqual(agent.monitor(self.active), 1)
 
 
 class CommissioningAndBackupTests(unittest.TestCase):

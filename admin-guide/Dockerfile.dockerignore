@@ -22,3 +22,6 @@
 !admin-guide/static/
 !admin-guide/static/img/
 !admin-guide/static/img/system-architecture.png
+admin-guide/node_modules/
+admin-guide/build/
+admin-guide/.docusaurus/

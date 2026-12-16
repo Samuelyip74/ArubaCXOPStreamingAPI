@@ -1,9 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
-from cxop.inventory import DAY, snapshot
+from cxop.inventory import DAY, Export, snapshot
 from cxop.outbox import Outbox
 from cxop.schema import serial_alias
 
@@ -14,6 +14,25 @@ def page(serial: str, cursor: str | None) -> dict:
 
 
 class PaginationTests(unittest.IsolatedAsyncioTestCase):
+    @patch.dict("os.environ", CXOP_INVENTORY_SITE_IDS="456,789")
+    async def test_selected_sites_across_pages(self):
+        first, last = page("A", "next"), page("B", None)
+        first["items"][0].update(ipAddress="192.0.2.1")
+        last["items"][0].update(ipAddress="192.0.2.2", siteId="456")
+        addresses = set()
+        result = await snapshot(AsyncMock(side_effect=[first, last]), None, addresses)
+        self.assertEqual(set(result), {serial_alias("B")})
+        self.assertEqual(addresses, {("192.0.2.2", serial_alias("B"))})
+
+    @patch.dict("os.environ", CXOP_INVENTORY_SITE_IDS="456")
+    def test_hidden_sites_stay_out_of_cached_metrics(self):
+        view = Export()
+        view.rows = [("a", "123", "North", "Lab"), ("b", "456", "South", "Gym")]
+        view.status_rows = [("a", "123", True, 1000)]
+        view.freshness = [("a", "123", "rest", 1000)]
+        view.radios = [("a", 1, "5G", "{}", 1000)]
+        self.assertEqual([sample.labels["ap"] for metric in view.collect() for sample in metric.samples], ["b"])
+
     async def test_cursor_and_aliases(self):
         fetch = AsyncMock(side_effect=[page("A", "opaque"), page("B", None)])
         result = await snapshot(fetch, {"A": "ap-00001"})

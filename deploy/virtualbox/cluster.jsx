@@ -41,3 +41,49 @@ export function ClusterSetup({settings, apply}) {
     {phase==="group registered" && <p>Verify the floating service address, active owner and fenced takeover in the Administrator Guide.</p>}
   </>;
 }
+
+export function SharedHA({cfg,apply,pending,refresh}) {
+  const {cluster:c,status:s,phase}=cfg;
+  const [details,setDetails]=useState("");
+  const member=s.members?.includes(c.local);
+  const initial=cfg.initial==="active";
+  const grafana="https://"+c.dns+":"+cfg.grafana_port+"/d/cxop-schools/schools";
+  function stage(step,label,confirmation,auth=false) {
+    return <form key={step} onSubmit={e=>{
+      e.preventDefault();
+      const form=e.currentTarget;
+      const values=Object.fromEntries(new FormData(form));
+      form.reset();
+      apply("san",{...values,step,confirmed:true});
+    }}>
+      {step==="join" && <><label>Profile code from prepared Standby<input name="signature" required pattern="[a-f0-9]{64}"/></label>
+        <label>Standby watchdog<input name="watchdog" required defaultValue="/dev/watchdog"/></label></>}
+      {auth && <label>Shared pcsd hacluster password<input type="password" name="password" autoComplete="off" required minLength={12}/></label>}
+      <label><input type="checkbox" required/>{confirmation}</label>
+      <button disabled={pending}>{label}</button>
+    </form>;
+  }
+  return <section><h2>Pacemaker HA / {c.local}</h2>
+    <p>Initial role {cfg.initial} / Local stage {phase}</p>
+    <p>Service owner <strong>{s.owner || "Awaiting cluster status"}</strong> / {s.paired?"Both nodes eligible":"Redundancy unavailable"}</p>
+    <p>{c.dns} / {c.vip} / {c.target} at {c.portal}</p>
+    {cfg.initiator && <p>Local initiator <code>{cfg.initiator}</code></p>}
+    {cfg.signature && <p>Profile code <code style={{overflowWrap:"anywhere"}}>{cfg.signature}</code></p>}
+    <button type="button" onClick={async()=>{
+      await refresh();
+      const r=await fetch("/api/cluster-status");
+      setDetails(r.ok?(await r.json()).text:"Cluster status unavailable");
+    }}>Refresh cluster status</button>
+    {details && <pre>{details}</pre>}
+    {pending && <p>Confirm the management address below to continue.</p>}
+    {phase==="configured" && stage("install","Install cluster and iSCSI tools","This is a new appliance with access to Ubuntu repositories.")}
+    {phase==="installed" && stage("prepare","Connect LUNs and prepare node","I authorized this initiator on the target, verified the LUNs and tested the watchdog.",true)}
+    {initial && ["prepared","created"].includes(phase) && stage("start","Start application with Pacemaker","No other cluster owns these LUNs. The data filesystem is empty and fencing has been validated.",true)}
+    {!initial && phase==="prepared" && !member && <p>Leave this node online. Enter its profile code and watchdog path on Active to authorize the join.</p>}
+    {s.local_owner && <><p><a href="#workspace">Configure workspaces and sites</a> / <a href={grafana} target="_blank" rel="noreferrer">Open Schools in Grafana</a></p>
+      {initial && s.members?.length===1 && stage("join","Join prepared Standby","I verified the peer, matching storage and SBD settings, and tested both watchdogs.",true)}
+      {s.paired && stage("test","Test failover","Allow a brief outage while Pacemaker moves the group and restores this node to eligibility.")}</>}
+    {member && !s.local_owner && <p>Pacemaker manages takeover. Leave this VM powered on. Manage workspaces on the current service owner.</p>}
+    {s.unavailable && <p>Cluster status unavailable. Check pcs and the node journal.</p>}
+  </section>;
+}

@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { throw 'Disk conversion failed.' }
 $name = 'CXOP-Template-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 VBox createvm --name $name --ostype Ubuntu_64 --basefolder $work.FullName --register
 try {
-    VBox modifyvm $name --memory 2560 --cpus 2 --ioapic on --x2apic off --apic on --firmware bios --nic1 nat --nictype1 virtio --boot1 disk --boot2 none
+    VBox modifyvm $name --memory 4096 --cpus 1 --ioapic on --x2apic off --apic on --firmware bios --nic1 nat --nictype1 virtio --boot1 disk --boot2 none
     VBox storagectl $name --name SATA --add sata --controller IntelAhci --portcount 2
     VBox storageattach $name --storagectl SATA --port 0 --device 0 --type hdd --medium $disk
     VBox storageattach $name --storagectl SATA --port 1 --device 0 --type dvddrive --medium emptydrive

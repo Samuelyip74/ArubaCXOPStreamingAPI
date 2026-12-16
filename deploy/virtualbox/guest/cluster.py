@@ -92,14 +92,15 @@ def prepare_sbd(cfg, data, save):
         command("chpasswd", stdin="hacluster:"+password+"\n")
 
 
-def stage(cfg, activate):
+def stage(cfg, activate, appliance=None):
     """Publish a CIB diff, preventing concurrent unrelated CIB changes from being overwritten."""
     with tempfile.TemporaryDirectory() as tmp:
         original, staged = (str(Path(tmp) / name) for name in ("before.xml", "after.xml"))
         command("pcs", "cluster", "cib", original)
         shutil.copyfile(original, staged)
         xml = ElementTree.parse(original)
-        if {n.get("uname") for n in xml.findall("./configuration/nodes/node")} != {cfg["node1"], cfg["node2"]}:
+        expected_nodes = {cfg["node1"]} if appliance else {cfg["node1"], cfg["node2"]}
+        if {n.get("uname") for n in xml.findall("./configuration/nodes/node")} != expected_nodes:
             raise ValueError("The cluster membership has changed.")
         def pcs(*args):
             command("pcs", "-f", staged, *args)
@@ -111,6 +112,8 @@ def stage(cfg, activate):
                     or set(params.get("pcmk_host_list", "").split()) != {cfg["node1"], cfg["node2"]}):
                 raise ValueError("Existing fence resource differs from the selected SBD configuration.")
         if not activate:
+            if appliance:
+                pcs("property", "set", "no-quorum-policy=stop", "startup-fencing=true")
             pcs("property", "set", "stonith-enabled=true", "stonith-timeout=" + cfg["timeout"])
             if fence is None:
                 pcs("stonith", "create", "cxop-fence", "fence_sbd", "devices="+cfg["sbd_device"],
@@ -119,13 +122,15 @@ def stage(cfg, activate):
             if fence is None or xml.find(".//cluster_property_set/nvpair[@name='stonith-enabled'][@value='true']") is None:
                 raise ValueError("Enable and test the configured SBD fence before activation.")
             vip = ipaddress.IPv4Interface(cfg["vip"])
+            agent = "appliance" if appliance else "stack"
             group = xml.find(".//group[@id='cxop-service']")
             if group is not None:
                 resources = group.findall("primitive")
                 identity = [(r.get("id"), r.get("provider"), r.get("type")) for r in resources]
                 expected = [("cxop-fs", "heartbeat", "Filesystem"), ("cxop-ip", "heartbeat", "IPaddr2"),
-                            ("cxop-app", "cxop", "stack")]
-                if identity == expected:
+                            ("cxop-app", "cxop", agent)]
+                if identity == expected and (not appliance or resources[2].find(
+                        f"./instance_attributes/nvpair[@name='profile'][@value='{appliance}']") is not None):
                     fs, ip = [{n.get("name"): n.get("value") for n in r.findall("./instance_attributes/nvpair")}
                               for r in resources[:2]]
                     if (fs.get("device") == cfg["data_device"] and fs.get("directory") == "/srv/cxop-ha"
@@ -137,8 +142,10 @@ def stage(cfg, activate):
                 "directory=/srv/cxop-ha", "fstype=ext4", "op", "monitor", "interval=20s")
             pcs("resource", "create", "cxop-ip", "ocf:heartbeat:IPaddr2", "ip="+str(vip.ip),
                 "cidr_netmask="+str(vip.network.prefixlen), "op", "monitor", "interval=10s")
-            pcs("resource", "create", "cxop-app", "ocf:cxop:stack", "op", "start", "timeout=240s",
-                "op", "stop", "timeout=180s", "on-fail=fence", "op", "monitor", "interval=15s", "timeout=30s",
+            pcs("resource", "create", "cxop-app", "ocf:cxop:"+agent,
+                *(["profile="+appliance] if appliance else []),
+                "op", "start", "timeout=360s" if appliance else "timeout=240s",
+                "op", "stop", "timeout=300s" if appliance else "timeout=180s", "on-fail=fence", "op", "monitor", "interval=15s", "timeout=30s",
                 "meta", "migration-threshold=1", "failure-timeout=120s", "resource-stickiness=100")
             pcs("resource", "group", "add", "cxop-service", "cxop-fs", "cxop-ip", "cxop-app")
             pcs("constraint", "location", "cxop-service", "prefers", cfg["node1"]+"=10")
